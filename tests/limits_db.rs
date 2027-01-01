@@ -35,7 +35,7 @@ async fn state(limits: Limits) -> Option<AppState> {
   state_with(limits, "http://127.0.0.1:9", "k", "s", true).await
 }
 
-/// Same, with the throwaway S3 server. An OpenAI key is set but must never be
+/// Same, with the throwaway S3 server. An API key is set but must never be
 /// used: these tests stop before any paid call.
 async fn state_s3(limits: Limits, sign_size: bool) -> Option<AppState> {
   let var = |n: &str| std::env::var(n).ok();
@@ -71,8 +71,7 @@ async fn state_with(
     embedding_model: String::new(),
     chat_model: String::new(),
     web_search_model: String::new(),
-    openai_api_key: Some("unused".into()),
-    openrouter_api_key: None,
+    openrouter_api_key: Some("unused".into()),
     query_expansion_model: String::new(),
     ocr_enabled: false,
     ocr_model: String::new(),
@@ -464,4 +463,65 @@ async fn requests_are_identified_then_rate_limited() {
   assert_eq!(mine.as_array().unwrap().len(), 2);
   let theirs = json(call("GET", "/api/folders", Some(&other)).await.unwrap()).await;
   assert!(theirs.as_array().unwrap().is_empty());
+}
+
+/// `python` runs in the browser: a result is accepted once, only for a call the
+/// running reply waits for, and live saves in between don't lose it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_result_reaches_the_waiting_reply_once() {
+  use koshadrive::entities::chats;
+  use koshadrive::routes::chat::{ToolResultBody, post_tool_result};
+  use koshadrive::routes::chat_live as live;
+  let Some(state) = state(Limits::default()).await else {
+    return;
+  };
+  let (user, id) = (new_user(), koshadrive::utils::id::new_id());
+  chats::ActiveModel {
+    id: Set(id.clone()),
+    user_id: Set(user.clone()),
+    ..Default::default()
+  }
+  .insert(&state.db)
+  .await
+  .unwrap();
+  let post = async |who: &str, call: &str| {
+    let body = ToolResultBody {
+      call_id: call.into(),
+      ok: true,
+      output: "42".into(),
+      images: vec!["data:image/png;base64,bm90IGEgcG5n".into()], // not a PNG
+    };
+    post_tool_result(
+      State(state.clone()),
+      auth(who),
+      Path(id.clone()),
+      Json(body),
+    )
+    .await
+    .status()
+    .as_u16()
+  };
+  assert_eq!(post(&user, "call_1").await, 409); // no reply running
+  live::start(&state.db, &id).await.unwrap();
+  live::expect_tool(&state.db, &id, "call_1").await.unwrap();
+  live::expect_tool(&state.db, &id, "call_2").await.unwrap();
+  let read = async |call: &str| live::tool_result(&state.db, &id, call).await.unwrap();
+  assert_eq!(read("call_1").await, None);
+  assert_eq!(post(&user, "call_x").await, 409);
+  assert_eq!(post(&new_user(), "call_1").await, 404); // someone else's chat
+  assert_eq!(post(&user, "call_1").await, 204);
+  assert_eq!(post(&user, "call_1").await, 409); // only once
+  // The writer saves the partial reply meanwhile.
+  let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+  let writer = live::spawn_writer(state.db.clone(), id.clone(), stop);
+  writer
+    .send(Some(serde_json::json!({ "role": "assistant" })))
+    .unwrap();
+  tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+  let result = read("call_1").await.unwrap();
+  assert_eq!(result["output"], "42");
+  assert!(result["images"].as_array().unwrap().is_empty());
+  assert_eq!(read("call_2").await, None);
+  live::finish(&state.db, &id, None).await.unwrap();
+  assert_eq!(post(&user, "call_2").await, 409);
 }

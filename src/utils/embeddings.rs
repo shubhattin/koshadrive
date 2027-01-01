@@ -1,4 +1,4 @@
-//! Document + query embeddings via OpenAI's `/v1/embeddings` endpoint.
+//! Document + query embeddings via OpenRouter's embeddings endpoint.
 //!
 //! Called directly with one process-wide [`reqwest::Client`] (instead of
 //! building a provider per batch) so batches reuse pooled keep-alive TLS
@@ -56,7 +56,7 @@ const BACKOFF_CAP: Duration = Duration::from_secs(20);
 /// Upper bound on a server-requested wait (`Retry-After`).
 const RETRY_AFTER_CAP: Duration = Duration::from_secs(60);
 
-const EMBEDDINGS_URL: &str = "https://api.openai.com/v1/embeddings";
+const EMBEDDINGS_URL: &str = "https://openrouter.ai/api/v1/embeddings";
 
 /// Shared client: pooled keep-alive connections across all batches/files.
 static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {

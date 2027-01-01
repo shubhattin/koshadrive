@@ -26,14 +26,14 @@ export interface ToolBlock {
   images?: ToolImage[];
 }
 
-/** A figure from the code interpreter (presigned R2 link or `data:` URL). */
+/** A figure from a Python run (presigned R2 link or `data:` URL). */
 export interface ToolImage {
   id: string;
   url: string;
   mediaType: string;
 }
 
-/** The hosted code interpreter step. */
+/** The step that runs Python in this browser. */
 export const PYTHON_TOOL = 'python';
 
 export type ToolIcon = 'search' | 'web' | 'file' | 'nearby' | 'folder' | 'sparkles' | 'code';

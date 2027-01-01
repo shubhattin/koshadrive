@@ -296,7 +296,7 @@ async fn to_dtos(db: &crate::utils::db::DbPool, rows: Vec<files::Model>) -> Vec<
   let summaries: HashMap<String, (i64, Option<String>)> = file_chunks::Entity::find()
     .filter(file_chunks::Column::FileId.is_in(ids))
     .select_only()
-    .column(file_chunks::Column::FileId)
+    .column_as(file_chunks::Column::FileId, "file_id")
     .column_as(file_chunks::Column::Id.count(), "chunk_count")
     .column_as(file_chunks::Column::EmbeddingModel.max(), "embedding_model")
     .group_by(file_chunks::Column::FileId)

@@ -34,7 +34,7 @@
     },
     {
       title: 'Exact sums, charts and diagrams',
-      text: 'When an answer needs arithmetic, the assistant runs Python instead of guessing. It can plot the result or draw a flowchart in the reply.',
+      text: 'When an answer needs arithmetic, the assistant runs Python, right in your browser, instead of guessing. It can plot the result or draw a flowchart in the reply.',
     },
     {
       title: 'The live web, when your files aren’t enough',
@@ -57,7 +57,7 @@
     },
     {
       q: 'Do AI companies see my documents?',
-      a: 'Yes, to make them searchable. The text of your documents, and images of scanned pages, are sent to OpenAI for indexing and for answering your questions. Voice clips and short search terms go through OpenRouter. If a document must never leave your own machines, don’t upload it here.',
+      a: 'Yes, to make them searchable. The text of your documents, and images of scanned pages, are sent through OpenRouter to AI models for indexing and for answering your questions. Voice clips go the same way. If a document must never leave your own machines, don’t upload it here.',
     },
     {
       q: 'Who handles my sign-in?',
@@ -73,7 +73,7 @@
     },
     {
       q: 'Can I run it myself?',
-      a: 'Yes. Koshadrive is open source under the AGPL. It ships as one container and needs Postgres, an S3-compatible bucket, a Better Auth server for sign-in, and an OpenAI key.',
+      a: 'Yes. Koshadrive is open source under the AGPL. It ships as one container and needs Postgres, an S3-compatible bucket, a Better Auth server for sign-in, and an OpenRouter key.',
     },
   ];
 </script>

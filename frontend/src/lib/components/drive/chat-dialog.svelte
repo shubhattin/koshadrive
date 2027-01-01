@@ -6,7 +6,14 @@
    * the live session streams a turn, then adopts the saved transcript (which
    * adds sources, tool timings, and the generated title) without remounting.
    */
-  import { createChat, getChat, setChatScope, stopReply, type ChatScope } from '$lib/chat-api';
+  import {
+    postToolResult,
+    createChat,
+    getChat,
+    setChatScope,
+    stopReply,
+    type ChatScope,
+  } from '$lib/chat-api';
   import {
     readableError,
     chatTransport,
@@ -29,8 +36,10 @@
   import { Dialog, DialogContent, DialogDescription, DialogTitle } from '$lib/components/ui/dialog';
   import * as Popover from '$lib/components/ui/popover';
   import { Skeleton } from '$lib/components/ui/skeleton';
+  import { PythonSandbox } from '$lib/python-sandbox';
   import { queryClient } from '$lib/query-client';
   import { session as signedIn } from '$lib/session.svelte';
+  import { PYTHON_TOOL, pythonCode } from '$lib/tool-views';
   import { Chat } from '@ai-sdk/svelte';
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
   import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
@@ -168,11 +177,19 @@
     /** This tab streamed a reply whose final save may still be landing. */
     streamedHere = $state(false);
     readonly chat: Chat<DriveUIMessage>;
+    /** Python for this conversation; its variables live as long as the session. */
+    readonly python = new PythonSandbox();
     constructor(id: string | null, messages: DriveUIMessage[]) {
       this.id = id;
       this.chat = new Chat<DriveUIMessage>({
         messages,
         transport: chatTransport(() => this.id),
+        // Not awaited: the reply keeps streaming while the code runs.
+        onToolCall: ({ toolCall }) => {
+          if (toolCall.toolName === PYTHON_TOOL) {
+            void this.runPython(toolCall.toolCallId, pythonCode(toolCall.input));
+          }
+        },
         onFinish: () => {
           this.streamedHere = true;
           refreshAfterTurn(this.id);
@@ -185,6 +202,17 @@
         },
       });
     }
+
+    private async runPython(callId: string, code: string) {
+      const result = await this.python.run(code);
+      if (!this.id) return;
+      try {
+        await postToolResult(this.id, callId, result);
+      } catch (error) {
+        // The reply was stopped or ended meanwhile; the server moves on by itself.
+        console.warn('Python result not delivered', error);
+      }
+    }
   }
 
   let session = $state<Session | null>(null);
@@ -192,6 +220,7 @@
   // Build a session per chat; adopt the saved transcript whenever idle.
   $effect(() => {
     if (!open) {
+      untrack(() => session?.python.dispose());
       session = null;
       return;
     }
@@ -204,6 +233,7 @@
           session = null;
           return;
         }
+        session?.python.dispose();
         session = new Session(key, row ? persistedToUIMessages(row) : []);
         stickToBottom = true;
         return;

@@ -46,11 +46,10 @@ run the upload tests too. Never point either at real data.
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | **Required.** R2 credentials |
 | `MAX_UPLOAD_BYTES` | Max single-file upload (default 52428800 = 50 MiB) |
 | `LIMIT_*`, `UNLIMITED_USER_IDS`, `SIGN_UPLOAD_SIZE` | Usage limits, see [limits.md](limits.md) |
-| `OPENAI_API_KEY` | Embeddings + hybrid search + `web_search` + unprefixed OpenAI chat ids (files serve without it; search degrades to FTS) |
-| `OPENROUTER_API_KEY` | Default OpenRouter chat model + query expansion + voice input (chat/voice unavailable and no related matches without it) |
-| `EMBEDDING_MODEL` | Embedding model id (default `text-embedding-3-large`, stored 1536 dims) |
-| `CHAT_MODEL` | Chat model for the RAG assistant (default `gpt-6-luna`; prefixed OpenRouter ids use `OPENROUTER_API_KEY`, unprefixed OpenAI ids use `OPENAI_API_KEY`) |
-| `WEB_SEARCH_MODEL` | Model for the `web_search` grounding call (default `gpt-6-luna`) |
+| `OPENROUTER_API_KEY` | Everything AI: chat, OCR, search vectors, web search, voice, related terms. Without it AI is off and search is keyword-only |
+| `EMBEDDING_MODEL` | Search vectors (default `openai/text-embedding-3-large`, stored at 1536 dims) |
+| `CHAT_MODEL` | Chat model, an OpenRouter id (default `openai/gpt-6-luna`) |
+| `WEB_SEARCH_MODEL` | Model that reads web results (default `openai/gpt-6-luna`) |
 
 ## Build & run (Rust)
 

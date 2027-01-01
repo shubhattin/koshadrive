@@ -4,7 +4,7 @@
 //! cargo run --example embed_smoke
 //! ```
 //!
-//! Reads `OPENAI_API_KEY` / `EMBEDDING_MODEL` from the environment
+//! Reads `OPENROUTER_API_KEY` / `EMBEDDING_MODEL` from the environment
 //! (`.env.local` supported). Prints the returned vector dimensions.
 
 use koshadrive::utils::embeddings::embed_query;
@@ -14,10 +14,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
   let _ = dotenvy::dotenv();
   let _ = dotenvy::from_filename(".env.local");
 
-  let api_key = std::env::var("OPENAI_API_KEY")
-    .map_err(|_| "OPENAI_API_KEY must be set: missing environment variable".to_string())?;
-  let model =
-    std::env::var("EMBEDDING_MODEL").unwrap_or_else(|_| "text-embedding-3-large".to_string());
+  let api_key = std::env::var("OPENROUTER_API_KEY")
+    .map_err(|_| "OPENROUTER_API_KEY must be set: missing environment variable".to_string())?;
+  let model = std::env::var("EMBEDDING_MODEL")
+    .unwrap_or_else(|_| "openai/text-embedding-3-large".to_string());
 
   println!("model: {model}");
   let vec = embed_query(&api_key, &model, "hello world")

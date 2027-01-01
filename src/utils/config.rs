@@ -1,7 +1,7 @@
 //! Environment-driven configuration held in [`AppState`](crate::state::AppState).
 //!
 //! Only genuinely optional values get defaults (`AWS_REGION` → `"auto"`,
-//! `MAX_UPLOAD_BYTES` → 50 MiB, `EMBEDDING_MODEL` → OpenAI default,
+//! `MAX_UPLOAD_BYTES` → 50 MiB, `EMBEDDING_MODEL` → `text-embedding-3-large`,
 //! `CHAT_MODEL` → `gpt-6-luna`, `OCR_ENABLED` → on,
 //! `OCR_MODEL` → `gpt-6-luna`, `OCR_CONCURRENCY` → 12,
 //! `STT_MODEL` → `elevenlabs/scribe-v2`; `LIMIT_*` → see
@@ -10,28 +10,26 @@
 //! must be set — fail fast with a clear message instead of a half-working app.
 
 /// Canonical embedding model (OpenAI): `text-embedding-3-large`.
-/// Native size is 3072; we request **1536** via OpenAI's `dimensions`
+/// Native size is 3072; we request **1536** via the `dimensions`
 /// parameter (Matryoshka truncation) because pgvector HNSW indexes allow at
 /// most 2000 dimensions. Vectors written by an older model still need a
 /// re-embed — same width, different space (`POST /api/files/:id/reindex`).
-pub const DEFAULT_EMBEDDING_MODEL: &str = "text-embedding-3-large";
+pub const DEFAULT_EMBEDDING_MODEL: &str = "openai/text-embedding-3-large";
 
-/// Default chat model (OpenAI id) for the RAG assistant, on OpenAI with
-/// `OPENAI_API_KEY` so the hosted code interpreter runs natively. Ids with a
-/// provider prefix (e.g. `anthropic/claude-haiku-5.5`) go to OpenRouter's
-/// Responses API with `OPENROUTER_API_KEY`.
-pub const DEFAULT_CHAT_MODEL: &str = "gpt-6-luna";
+/// Default chat model for the assistant. All model ids are OpenRouter ids
+/// (`provider/model`); a bare id is read as an OpenAI one (see [`model_id`]).
+pub const DEFAULT_CHAT_MODEL: &str = "openai/gpt-6-luna";
 
 /// Model used for the web-search grounding call inside the `web_search`
 /// tool. A small, well-established id keeps this cheap.
-pub const DEFAULT_WEB_SEARCH_MODEL: &str = "gpt-6-luna";
+pub const DEFAULT_WEB_SEARCH_MODEL: &str = "openai/gpt-6-luna";
 
-/// Default OCR model (OpenAI id): cheap, vision-capable, run with reasoning
+/// Default OCR model: cheap, vision-capable, run with reasoning
 /// effort `none` so it only transcribes.
-pub const DEFAULT_OCR_MODEL: &str = "gpt-6-luna";
+pub const DEFAULT_OCR_MODEL: &str = "openai/gpt-6-luna";
 
 /// Default max concurrent OCR page requests per file. Each page is one
-/// I/O-bound request, so this bounds burst load on the OpenAI rate limit,
+/// I/O-bound request, so this bounds burst load on the provider's rate limit,
 /// not CPU.
 pub const DEFAULT_OCR_CONCURRENCY: usize = 12;
 
@@ -67,24 +65,20 @@ pub struct EnvConfig {
   /// Embedding model id (`EMBEDDING_MODEL`, default [`DEFAULT_EMBEDDING_MODEL`]).
   pub embedding_model: String,
   /// Chat model id for the RAG assistant (`CHAT_MODEL`, default
-  /// [`DEFAULT_CHAT_MODEL`]). Prefixed OpenRouter ids use
-  /// `OPENROUTER_API_KEY`; unprefixed OpenAI ids use `OPENAI_API_KEY`.
+  /// [`DEFAULT_CHAT_MODEL`]).
   pub chat_model: String,
   /// Model id for the web-search grounding call (`WEB_SEARCH_MODEL`, default
   /// [`DEFAULT_WEB_SEARCH_MODEL`]).
   pub web_search_model: String,
-  /// OpenAI key (`OPENAI_API_KEY`). Optional at boot so the API can
-  /// serve files without AI configured; embedding/search errors clearly if unset.
-  pub openai_api_key: Option<String>,
-  /// OpenRouter key (`OPENROUTER_API_KEY`). Used by query expansion, voice
-  /// input, and prefixed (OpenRouter) chat model ids; without it those
-  /// features are unavailable.
+  /// OpenRouter key (`OPENROUTER_API_KEY`), the only AI key. Optional at boot:
+  /// without it files are stored and searched by keyword, and AI is off.
   pub openrouter_api_key: Option<String>,
   /// Model that expands short search queries (`QUERY_EXPANSION_MODEL`,
   /// default [`DEFAULT_QUERY_EXPANSION_MODEL`]). Uses `OPENROUTER_API_KEY`.
   pub query_expansion_model: String,
   /// OCR for images and scanned PDF pages (`OCR_ENABLED`, default `true`;
-  /// `false`/`0`/`off`/`no` disables). Effective only with `OPENAI_API_KEY`.
+  /// `false`/`0`/`off`/`no` disables). Effective only with
+  /// `OPENROUTER_API_KEY`.
   pub ocr_enabled: bool,
   /// Vision model for OCR (`OCR_MODEL`, default [`DEFAULT_OCR_MODEL`]).
   pub ocr_model: String,
@@ -104,7 +98,7 @@ impl EnvConfig {
     if !self.ocr_enabled {
       return None;
     }
-    let api_key = self.openai_api_key.clone()?;
+    let api_key = self.openrouter_api_key.clone()?;
     Some(crate::utils::ocr::OcrSettings {
       api_key,
       model: self.ocr_model.clone(),
@@ -145,6 +139,16 @@ fn optional_var(name: &str) -> Option<String> {
     .filter(|v| !v.is_empty())
 }
 
+/// An OpenRouter model id from `var`, or `default`. A bare id (`gpt-6-luna`)
+/// gets the `openai/` prefix.
+fn model_id(var: &str, default: &str) -> String {
+  match optional_var(var) {
+    Some(id) if id.contains('/') => id,
+    Some(id) => format!("openai/{id}"),
+    None => default.to_string(),
+  }
+}
+
 impl EnvConfig {
   pub fn from_env() -> Result<Self, String> {
     let better_auth_url = required_var("PUBLIC_BETTER_AUTH_URL")?
@@ -172,17 +176,15 @@ impl EnvConfig {
         "MAX_UPLOAD_BYTES must be set: expected a positive integer byte count".to_string(),
       );
     }
-    let embedding_model =
-      optional_var("EMBEDDING_MODEL").unwrap_or_else(|| DEFAULT_EMBEDDING_MODEL.to_string());
-    let chat_model = optional_var("CHAT_MODEL").unwrap_or_else(|| DEFAULT_CHAT_MODEL.to_string());
-    let web_search_model =
-      optional_var("WEB_SEARCH_MODEL").unwrap_or_else(|| DEFAULT_WEB_SEARCH_MODEL.to_string());
+    let embedding_model = model_id("EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL);
+    let chat_model = model_id("CHAT_MODEL", DEFAULT_CHAT_MODEL);
+    let web_search_model = model_id("WEB_SEARCH_MODEL", DEFAULT_WEB_SEARCH_MODEL);
 
     let ocr_enabled = match optional_var("OCR_ENABLED") {
       Some(raw) => !matches!(raw.to_lowercase().as_str(), "false" | "0" | "off" | "no"),
       None => true,
     };
-    let ocr_model = optional_var("OCR_MODEL").unwrap_or_else(|| DEFAULT_OCR_MODEL.to_string());
+    let ocr_model = model_id("OCR_MODEL", DEFAULT_OCR_MODEL);
     let ocr_concurrency = match optional_var("OCR_CONCURRENCY") {
       Some(raw) => match raw.parse::<usize>() {
         Ok(n) if n > 0 => n,
@@ -204,7 +206,6 @@ impl EnvConfig {
       embedding_model,
       chat_model,
       web_search_model,
-      openai_api_key: optional_var("OPENAI_API_KEY"),
       openrouter_api_key: optional_var("OPENROUTER_API_KEY"),
       query_expansion_model: optional_var("QUERY_EXPANSION_MODEL")
         .unwrap_or_else(|| DEFAULT_QUERY_EXPANSION_MODEL.to_string()),

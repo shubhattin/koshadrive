@@ -1,10 +1,10 @@
 //! Hybrid document search: Postgres FTS (`tsvector`) + vector cosine.
 //!
-//! The query is embedded with OpenAI (`text-embedding-3-large`, requested at
+//! The query is embedded (`text-embedding-3-large`, requested at
 //! 1536 dims) and one SQL query blends both signals with equal weights:
 //! `score = 0.5 * ts_rank + 0.5 * (1 - cosine_distance)`.
 //! Rows match when **either** signal hits, so fresh chunks (embedding NULL)
-//! are still findable via FTS. Without `OPENAI_API_KEY` (or when the
+//! are still findable via FTS. Without `OPENROUTER_API_KEY` (or when the
 //! embed call fails) the endpoint degrades to FTS-only and says so
 //! (`mode: "fts"`) instead of erroring.
 //!
@@ -300,7 +300,7 @@ pub async fn search(
   // Out of AI searches: hybrid falls back to keywords (which cost nothing and
   // are never limited), pure AI search says why it can't run.
   let mut embed_allowed = want_vec;
-  if want_vec && state.config.openai_api_key.is_some() {
+  if want_vec && state.config.openrouter_api_key.is_some() {
     let allowed = match usage::require_ai_budget(&state).await {
       Ok(()) => {
         let limits = &state.config.limits;
@@ -318,7 +318,7 @@ pub async fn search(
       mode = "fts".to_string();
     }
   }
-  if embed_allowed && let Some(api_key) = state.config.openai_api_key.clone() {
+  if embed_allowed && let Some(api_key) = state.config.openrouter_api_key.clone() {
     let model = state.config.embedding_model.clone();
     match crate::utils::embeddings::embed_query(&api_key, &model, &query).await {
       Ok(vector) => {

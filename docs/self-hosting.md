@@ -5,8 +5,8 @@ What you need:
 - Postgres with the `pgvector` extension
 - an S3-compatible bucket (written for Cloudflare R2), with CORS that allows `PUT` from your site
 - a [Better Auth](https://better-auth.com) server for sign-in (see [Sign-in](#sign-in))
-- an OpenAI API key for indexing, search by meaning and chat, and an OpenRouter key for voice input
-  and related searches. Without them it still stores files and searches by keyword.
+- an [OpenRouter](https://openrouter.ai) API key for everything AI. Without it, Koshadrive still stores
+  files and searches by keyword
 
 Copy `.env.example` to `.env.local`, fill it in, and create the tables with
 `cargo run -p migration -- up`. Read [limits.md](limits.md) before you let other people in.
@@ -122,7 +122,7 @@ registry and `target/` are BuildKit cache mounts, so rebuilds after the first ar
 ### Run it
 
 Runtime config is the same env as local dev (see `.env.example`): `PG_DATABASE_URL`,
-`PUBLIC_BETTER_AUTH_URL`, the S3/R2 vars, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, and so on.
+`PUBLIC_BETTER_AUTH_URL`, the S3/R2 vars, `OPENROUTER_API_KEY`, and so on.
 
 ```sh
 docker run --rm -p 5778:5778 --env-file .env.local koshadrive:latest

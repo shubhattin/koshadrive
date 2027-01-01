@@ -23,7 +23,7 @@
 //! 6 probe queries above the 0.30 floor, line-aware 500-char chunks 5 of 6,
 //! and "japan" ranked the "McGraw Hill, Tokyo" chunk #1 instead of #42.
 //! - Anything else: stored as-is, zero chunks, status `ready`. Images do the
-//!   same when OCR is off (`OCR_ENABLED=false`) or `OPENAI_API_KEY` is unset.
+//!   same when OCR is off (`OCR_ENABLED=false`) or `OPENROUTER_API_KEY` is unset.
 //!
 //! Pipeline overlap: extraction streams chunks to the async side, which
 //! fires embedding requests as batches fill, so most embeddings are done by
@@ -1218,7 +1218,7 @@ async fn index_file(
   // Charge the pages before any paid work. Pages a retry can reuse were paid
   // for last time.
   let bytes = Arc::new(bytes);
-  let charge = if state.config.openai_api_key.is_some() {
+  let charge = if state.config.openrouter_api_key.is_some() {
     let pages = billable_pages(kind, bytes.clone()).await?;
     let pages = pages.saturating_sub(reuse.len()) as i64;
     usage::require_ai_budget(state)
@@ -1358,7 +1358,7 @@ pub async fn index_bytes(
   let new_embedder = || {
     state
       .config
-      .openai_api_key
+      .openrouter_api_key
       .clone()
       .map(|key| Embedder::new(key, state.config.embedding_model.clone()))
   };
@@ -1566,7 +1566,7 @@ pub async fn index_bytes(
   set_stage(state, file_id, progress, "embed");
   let model = state.config.embedding_model.clone();
   let embedded = match embedder {
-    None => Err("OPENAI_API_KEY must be set: embeddings unavailable".to_string()),
+    None => Err("OPENROUTER_API_KEY must be set: embeddings unavailable".to_string()),
     Some(embedder) => embedder.finish(&chunks).await.map(|(vectors, elapsed)| {
       progress.embed = elapsed;
       vectors

@@ -1,0 +1,91 @@
+<!doctype html>
+<meta charset="utf-8" />
+<!--
+  Runs the assistant's Python. The app loads this page in an iframe with
+  sandbox="allow-scripts" only, so it has no origin: no cookies, no storage, no
+  access to the app or its API. The policy below also limits the network to the
+  Pyodide files, so code can't send anything out.
+-->
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net/pyodide/; worker-src blob:; connect-src https://cdn.jsdelivr.net/pyodide/"
+/>
+<title>Python sandbox</title>
+<script type="text/plain" id="worker">
+  // 0.29 is the last line that runs in a classic worker, and browsers refuse
+  // module workers in a frame without an origin.
+  importScripts('https://cdn.jsdelivr.net/pyodide/v0.29.5/full/pyodide.js');
+
+  // Figures: draw off-screen, and turn every shown or leftover figure into a PNG.
+  const SETUP = `
+import os
+os.environ['MPLBACKEND'] = 'Agg'
+def _figures():
+    import sys
+    if 'matplotlib.pyplot' not in sys.modules:
+        return []
+    import base64, io
+    import matplotlib.pyplot as plt
+    out = []
+    for n in plt.get_fignums()[:8]:
+        buf = io.BytesIO()
+        plt.figure(n).savefig(buf, format='png', dpi=110, bbox_inches='tight')
+        out.append('data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode())
+    plt.close('all')
+    return out
+`;
+  const MAX_OUTPUT = 24_000;
+  let output = '';
+  const print = (line) => {
+    if (output.length < MAX_OUTPUT) output += line + '\n';
+  };
+  const ready = loadPyodide({ stdout: print, stderr: print }).then(async (py) => {
+    await py.runPythonAsync(SETUP);
+    return py;
+  });
+
+  self.onmessage = async ({ data: { id, code } }) => {
+    try {
+      const py = await ready;
+      output = '';
+      await py.loadPackagesFromImports(code, { messageCallback: () => {} });
+      self.postMessage({ id, type: 'started' });
+      // plt.show() has nothing to show on; figures are collected afterwards.
+      const value = await py.runPythonAsync(
+        "import warnings; warnings.filterwarnings('ignore', message='.*non-interactive.*')\n" + code,
+      );
+      if (value !== undefined && value !== null) print(String(value));
+      value?.destroy?.();
+      const figures = py.globals.get('_figures')();
+      const images = figures.toJs();
+      figures.destroy();
+      self.postMessage({ id, type: 'done', ok: true, output, images });
+    } catch (e) {
+      const message = String(e?.message ?? e);
+      self.postMessage({ id, type: 'done', ok: false, output: (output + message).slice(-8_000), images: [] });
+    }
+  };
+</script>
+<script>
+  // The worker is its own thread, so a runaway loop can be stopped from here.
+  let worker = null;
+  function start() {
+    const source = document.getElementById('worker').textContent;
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    worker = new Worker(url);
+    worker.onmessage = (e) => parent.postMessage(e.data, '*');
+    worker.onerror = (e) =>
+      parent.postMessage({ type: 'crashed', output: e.message || 'Python could not start.' }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.source !== parent) return;
+    if (e.data.type === 'reset') {
+      worker?.terminate();
+      worker = null;
+    } else if (e.data.type === 'run') {
+      if (!worker) start();
+      worker.postMessage({ id: e.data.id, code: e.data.code });
+    }
+  });
+  parent.postMessage({ type: 'ready' }, '*');
+</script>

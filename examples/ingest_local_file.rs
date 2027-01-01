@@ -1,7 +1,7 @@
 //! Run the real ingest pipeline (extract ∥ embed → OCR → insert) on a file
 //! from disk, writing into a session-only TEMP copy of `file_chunks` on the
 //! **local** database (`PG_DATABASE_URL`). Nothing is uploaded to R2 and no
-//! real rows are touched. Uses OpenAI for embeddings (and OCR when needed).
+//! real rows are touched. Uses OpenRouter for embeddings (and OCR when needed).
 //!
 //! ```bash
 //! cargo run --release --example ingest_local_file -- ./scan.pdf

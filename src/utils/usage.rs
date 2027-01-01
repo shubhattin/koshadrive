@@ -30,8 +30,7 @@ const GLOBAL_TOKENS: &str = "ai_tokens";
 
 /// Paid extras that are not billed in tokens, as rough token equivalents for
 /// the server-wide budget.
-pub const WEB_SEARCH_TOKENS: i64 = 50_000;
-pub const PYTHON_TOKENS: i64 = 150_000;
+pub const WEB_SEARCH_TOKENS: i64 = 10_000;
 pub const VOICE_CLIP_TOKENS: i64 = 20_000;
 
 /// Counters older than this are of no use to anyone.

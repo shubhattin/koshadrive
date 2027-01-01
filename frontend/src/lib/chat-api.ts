@@ -54,6 +54,22 @@ export function listChats(
   return unwrap(client.chat.listChats({ query }), 'Failed to load chats');
 }
 
+/** Hand the running reply the output of a `python` call this page ran. */
+export async function postToolResult(
+  chatId: string,
+  callId: string,
+  result: { ok: boolean; output: string; images: string[] },
+): Promise<void> {
+  const { error, response } = await client.chat.postToolResult({
+    path: { id: chatId },
+    body: { call_id: callId, ...result },
+  });
+  if (error) {
+    const fromBody = apiErrorMessage(error, '');
+    throw new Error(fromBody || `Failed to send the result (HTTP ${response?.status ?? '?'})`);
+  }
+}
+
 export function createChat(scope?: ChatScope): Promise<ChatDto> {
   return unwrap(client.chat.createChat({ body: scope ? { scope } : {} }), 'Failed to create chat');
 }

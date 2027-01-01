@@ -12,7 +12,6 @@ const LABELS: Record<string, string> = {
   chat_messages: 'Chat messages',
   chat_tokens: 'AI tokens',
   web_searches: 'Replies with web search',
-  python_runs: 'Replies with Python',
   index_pages: 'Pages made searchable',
   searches: 'AI searches',
   voice_clips: 'Voice clips',

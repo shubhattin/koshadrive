@@ -13,7 +13,6 @@ export const ADVERTISED_LIMITS: { label: string; value: string; note?: string }[
   { label: 'Pages made searchable', value: '300 a month', note: 'scans included' },
   { label: 'Chat messages', value: '20 a day' },
   { label: 'Replies that search the web', value: '5 a day' },
-  { label: 'Replies that run Python', value: '5 a day' },
   { label: 'AI searches', value: '200 a day', note: 'keyword search has no daily limit' },
   { label: 'Voice clips', value: '20 a day' },
 ];

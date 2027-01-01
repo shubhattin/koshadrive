@@ -1,4 +1,4 @@
-//! OCR for scanned PDF pages and image uploads via the OpenAI Responses API.
+//! OCR for scanned PDF pages and image uploads via OpenRouter's Responses API.
 //!
 //! Why a hosted model instead of a local Rust OCR crate: the API runs as a
 //! Vercel function — no system libs (Tesseract/Leptonica), limited CPU, and
@@ -15,7 +15,7 @@
 //!   page references. Each request is small, nothing is re-sent, citations
 //!   can't drift, and pages fan out concurrently ([`ocr_pdf_pages`]).
 //! - **Inline bytes.** Images and page PDFs are sent as base64 data — no
-//!   OpenAI file storage, no public/presigned links to user files.
+//!   provider file storage, no public/presigned links to user files.
 //! - **Fast mode.** `reasoning.effort = "none"`, no tools, `store = false`:
 //!   the model only transcribes.
 //! - **Per-page results.** [`ocr_pdf_pages_stream`] yields each page as it
@@ -24,8 +24,8 @@
 //!   Only errors that would hit every page (bad key, no quota, unknown
 //!   model) stop the run early.
 //!
-//! `aisdk` keeps its `input_image` / `input_file` content types crate-private,
-//! so this module talks to `/v1/responses` directly with `reqwest`.
+//! PDFs go to the model itself (`native` engine), not OpenRouter's separate
+//! paid OCR.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -34,7 +34,7 @@ use base64::Engine as _;
 use futures::{StreamExt, TryStreamExt};
 use serde_json::{Value, json};
 
-const RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
+const RESPONSES_URL: &str = "https://openrouter.ai/api/v1/responses";
 
 /// Upper bound on transcribed tokens for one page / image.
 const OCR_MAX_OUTPUT_TOKENS: u32 = 16_000;
@@ -45,10 +45,10 @@ const OCR_REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
 /// Attempts per page on 429 / 5xx / network errors (1 initial + retries).
 const OCR_MAX_ATTEMPTS: u32 = 3;
 
-/// OpenAI's per-image input limit.
+/// The model's per-image input limit.
 pub const OCR_MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 
-/// OpenAI's per-file input limit (applies to each single-page PDF).
+/// The model's per-file input limit (applies to each single-page PDF).
 const OCR_MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
 
 /// A page with fewer alphanumeric chars than this in its text layer is
@@ -401,6 +401,7 @@ async fn transcribe(settings: &OcrSettings, part: Value) -> Result<OcrOutput, Oc
       ],
     }],
     "reasoning": { "effort": "none" },
+    "plugins": [{ "id": "file-parser", "pdf": { "engine": "native" } }],
     "store": false,
     "max_output_tokens": OCR_MAX_OUTPUT_TOKENS,
   });
@@ -500,7 +501,7 @@ fn parse_output_text(v: &Value) -> Result<String, String> {
   Ok(strip_parser_markers(&text))
 }
 
-/// Drop OpenAI's PDF text-layer annotations if the model echoes them, and
+/// Drop PDF text-layer annotations if the model echoes them, and
 /// collapse runs of blank lines.
 fn strip_parser_markers(text: &str) -> String {
   let mut out = String::with_capacity(text.len());
@@ -649,13 +650,13 @@ mod tests {
     assert!(split_pdf_pages(&pdf, &[9]).is_err());
   }
 
-  /// Live round trip (needs `OPENAI_API_KEY`):
+  /// Live round trip (needs `OPENROUTER_API_KEY`):
   /// `cargo test --lib ocr::tests::live -- --ignored --nocapture`
   #[tokio::test]
   #[ignore]
   async fn live_pdf_page_ocr() {
     let _ = dotenvy::from_filename(".env.local");
-    let Ok(api_key) = std::env::var("OPENAI_API_KEY") else {
+    let Ok(api_key) = std::env::var("OPENROUTER_API_KEY") else {
       return;
     };
     let settings = OcrSettings {
@@ -685,7 +686,7 @@ mod tests {
   #[ignore]
   async fn live_fixtures() {
     let _ = dotenvy::from_filename(".env.local");
-    let Ok(api_key) = std::env::var("OPENAI_API_KEY") else {
+    let Ok(api_key) = std::env::var("OPENROUTER_API_KEY") else {
       return;
     };
     let settings = OcrSettings {

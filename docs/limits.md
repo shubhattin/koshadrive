@@ -12,7 +12,6 @@ see theirs under **Usage and limits** in the account menu (`GET /api/usage`).
 | Chat messages | 20 a day | `LIMIT_CHAT_MESSAGES_PER_DAY` |
 | Chat tokens | 500,000 a day | `LIMIT_CHAT_TOKENS_PER_DAY` |
 | Replies that search the web | 5 a day | `LIMIT_WEB_SEARCHES_PER_DAY` |
-| Replies that run Python | 5 a day | `LIMIT_PYTHON_RUNS_PER_DAY` |
 | Pages indexed, OCR included | 300 a month | `LIMIT_INDEX_PAGES_PER_MONTH` |
 | AI searches | 200 a day | `LIMIT_SEARCHES_PER_DAY` |
 | Voice clips | 20 a day | `LIMIT_VOICE_CLIPS_PER_DAY` |
@@ -28,10 +27,10 @@ How things count:
 
 - **A failed action is given back.** If the model or the transcriber fails before producing
   anything, the use is refunded.
-- **Tokens** cover everything a chat uses, including web searches and Python. They are only known
+- **Tokens** cover everything a chat uses, including web searches. They are only known
   afterwards, so the reply that crosses the limit still finishes.
-- **Web search and Python** count once per reply, however many times that reply uses them. A reply
-  can search the web at most 6 times.
+- **Web search** counts once per reply, however often that reply searches, up to 6 times.
+- **Python** has no limit of its own: it runs in the user's browser and costs the server nothing.
 - **Pages** are real pages in PDF and Word files, 1 per image, and 3,000 characters in plain text.
   Reindexing counts again. A retry only pays for the pages that failed.
 - **Over the page limit**, a file is stored but not searchable, and it says so. Retry it next month.
@@ -43,8 +42,8 @@ How things count:
 `LIMIT_GLOBAL_AI_TOKENS_PER_DAY` (default 20 million) caps the AI bill. When it is spent, chat,
 indexing, voice and AI search pause until midnight UTC; files and keyword search keep working.
 
-It counts tokens from chat and OCR. Things billed another way count as a rough equivalent: 50,000
-per web search, 150,000 per Python session, 20,000 per voice clip. Embeddings and related-search
+It counts tokens from chat and OCR. Things billed another way count as a rough equivalent: 10,000
+per web search and 20,000 per voice clip. Embeddings and related-search
 suggestions are not counted, as they cost far less. What 20 million tokens cost depends on your
 models, so check their current prices and set this to an amount you are willing to pay every day.
 Set a spending limit with your AI provider as well.

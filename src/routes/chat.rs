@@ -7,26 +7,16 @@
 //!   (the TS client would mistype the event stream); register it via
 //!   [`stream_router`].
 //! - The agent gets document tools (`search_documents`, `find_files`,
-//!   `read_document`, `read_around`, `list_folder`) plus `web_search`
-//!   (OpenAI's hosted `web_search` tool, executed through a small grounding
-//!   call on the Responses API — aisdk.rs only emits `function` tools, so the
-//!   server tool rides inside our wrapper), plus `python`: OpenAI's hosted
-//!   `code_interpreter`. For OpenAI chat models it is a native Responses tool
-//!   that runs inside the model step; OpenRouter drops hosted tools, so there
-//!   `python` is a function tool the server runs through a small OpenAI call
-//!   (`run_python`). Either way figures are copied to R2 so they outlive the
-//!   sandbox.
-//! - The turn loop talks to the **Responses API** directly and runs every
-//!   tool call in one step concurrently. OpenAI unprefixed model ids use
-//!   `OPENAI_API_KEY`; namespaced OpenRouter ids (such as
-//!   `anthropic/claude-haiku-5.5`) use OpenRouter's OpenAI-compatible
-//!   Responses endpoint with `OPENROUTER_API_KEY`. Responses supports
-//!   reasoning *and* function tools (Chat Completions forces
-//!   `reasoning_effort: "none"` once function tools are present), and it is
-//!   where the hosted `web_search` tool lives. aisdk 0.5.2 also awaits each
-//!   tool before the next, and its Axum UI stream stubs tool-call ids, so
-//!   text/reasoning/tool events are written here in the v7 UI protocol the
-//!   Svelte client expects.
+//!   `read_document`, `read_around`, `list_folder`), `web_search` (OpenRouter's
+//!   search tool, run through a small grounding call), and `python`.
+//! - `python` runs **in the user's browser** (Pyodide in an isolated frame, see
+//!   `frontend/src/lib/python-sandbox.ts`): the server announces the call on the
+//!   stream, the page runs it and posts the output to
+//!   `POST /api/chats/:id/tool-results`, and [`run_python`] waits for it. The
+//!   result travels through `chats.liveTurn`, so it works across instances.
+//! - The turn loop talks to OpenRouter's **Responses API** directly and runs
+//!   every tool call in one step concurrently. Text, reasoning and tool events
+//!   are written here in the UI protocol the Svelte client expects.
 //! - Persistence: the user message is saved **before** streaming; the final
 //!   assistant message (+ collected sources) is saved by
 //!   `spawn_after_response` **after** completion — even if the client
@@ -49,9 +39,6 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use aisdk::core::DynamicModel;
-use aisdk::providers::OpenAI;
-
 use crate::utils::background::spawn_after_response;
 
 use crate::auth::{AuthUser, ErrorBody, error_response};
@@ -61,47 +48,8 @@ use crate::utils::db::DbPool;
 use crate::utils::limits::Metric;
 use crate::utils::usage::{self, response_tokens};
 
-/// OpenAI Responses API endpoint — used for the `web_search` grounding call
-/// and for unprefixed OpenAI chat model ids.
-const OPENAI_RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
-
-/// OpenRouter's OpenAI-compatible Responses API — used for namespaced
-/// (`provider/model`) OpenRouter chat model ids.
-const OPENROUTER_RESPONSES_URL: &str = "https://openrouter.ai/api/v1/responses";
-
-/// OpenRouter model ids carry a `provider/` prefix; unprefixed ids are OpenAI.
-fn uses_openrouter(model: &str) -> bool {
-  model.contains('/')
-}
-
-/// Responses API endpoint for a chat model id.
-fn responses_url(model: &str) -> &'static str {
-  if uses_openrouter(model) {
-    OPENROUTER_RESPONSES_URL
-  } else {
-    OPENAI_RESPONSES_URL
-  }
-}
-
-/// API key matching the chat model's provider.
-fn chat_api_key(config: &crate::utils::config::EnvConfig, model: &str) -> Option<String> {
-  if uses_openrouter(model) {
-    config.openrouter_api_key.clone()
-  } else {
-    config.openai_api_key.clone()
-  }
-}
-
-/// Chat model is runtime-configured (`CHAT_MODEL`, default
-/// `gpt-6-luna`): `DynamicModel` keeps any id working without
-/// a typed SDK method (capabilities are still validated at request time).
-fn chat_model(chat_model: &str, api_key: &str) -> Result<OpenAI<DynamicModel>, String> {
-  OpenAI::<DynamicModel>::builder()
-    .model_name(chat_model)
-    .api_key(api_key)
-    .build()
-    .map_err(|e| format!("invalid chat model config: {e}"))
-}
+/// OpenRouter's Responses API: chat, titles and web search.
+const RESPONSES_URL: &str = "https://openrouter.ai/api/v1/responses";
 
 /// One stored transcript entry (`chats.messages` JSONB array items).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -267,8 +215,7 @@ pub struct SetChatScopeBody {
 //
 // The body is the UI-message payload from the Svelte `Chat` transport.
 // Only the latest user text is used; history is loaded from the DB.
-// Tool, reasoning, and source parts are ignored here — aisdk's
-// `VercelUIRequest` requires `text` on every part and rejects follow-ups.
+// Tool, reasoning, and source parts are ignored here.
 
 fn parse_messages(raw: &serde_json::Value) -> Vec<ChatMessageDto> {
   serde_json::from_value(raw.clone()).unwrap_or_default()
@@ -522,6 +469,11 @@ pub fn openapi_router() -> OpenApiRouter<AppState> {
     .routes(routes!(stop_reply))
     .routes(routes!(set_chat_scope))
     .routes(routes!(delete_chat))
+    .merge(
+      OpenApiRouter::new()
+        .routes(routes!(post_tool_result))
+        .layer(axum::extract::DefaultBodyLimit::max(MAX_TOOL_RESULT_BYTES)),
+    )
 }
 
 /// Streaming turn route (SSE, Vercel AI SDK UI protocol).
@@ -825,10 +777,11 @@ Your tools (several may run in the same step):
   (chunk_index) to continue. Use this when a snippet is not enough.
 - read_around: read the chunks next to a search hit (file_id + chunk_id, or a page).
 - web_search: live web. Results are marked [W1], [W2], … with titles and URLs.
-- python (code interpreter): a sandboxed Python 3 runtime with numpy, pandas,
-  scipy, sympy, matplotlib, seaborn, and other common data libraries. No
-  internet access and no access to the drive. State (variables, files) carries
-  over between calls in this conversation while the sandbox is alive.
+- python: Python 3 running in the user's browser, with numpy, pandas, scipy,
+  sympy and matplotlib (no seaborn, no pip). No internet access and no access
+  to the drive. Each run may take up to 60 seconds. State (variables) carries
+  over between calls while the chat stays open; after a page reload it is gone,
+  so redefine what you need if a name is missing.
 
 How to work:
 - Pleasantries and follow-ups answerable from the conversation need no tools.
@@ -921,10 +874,8 @@ Diagrams (rendered with Mermaid in a narrow chat panel, about 600px wide):
 struct ToolCtx {
   db: DbPool,
   user_id: String,
-  /// Key for OpenAI-hosted embeddings and web search.
-  openai_api_key: String,
-  /// Key for the chat model's provider (OpenAI or OpenRouter).
-  chat_api_key: String,
+  /// OpenRouter key.
+  api_key: String,
   embedding_model: String,
   web_search_model: String,
   sources: Arc<Mutex<Vec<ChatSourceDto>>>,
@@ -933,13 +884,7 @@ struct ToolCtx {
   notify: Arc<tokio::sync::Notify>,
   /// Document limit for this turn. `all` leaves search unrestricted.
   scope: crate::utils::scope::DocScope,
-  /// Figure storage for `python` calls.
-  s3: crate::utils::s3::S3Client,
-  bucket: String,
   chat_id: String,
-  /// Code-interpreter container to reuse (keeps Python state across steps
-  /// and turns). `None` lets OpenAI create one.
-  container: Arc<Mutex<Option<String>>>,
   /// Citation markers handed out this turn, keyed by what they point at
   /// (`chunk:<id>`, `url:<url>`). Numbering runs across every tool call in
   /// the turn, so `[W5]` means one source even after several searches.
@@ -948,49 +893,14 @@ struct ToolCtx {
   stop: Arc<std::sync::atomic::AtomicBool>,
   /// The user's timezone (from the browser), for `get_current_time`.
   timezone: chrono_tz::Tz,
-  /// Limited tools this reply may still use.
-  allowed: AllowedTools,
-  /// Limited tools this reply has used, and how often.
-  paid_uses: Arc<Mutex<std::collections::HashMap<Metric, usize>>>,
+  /// Whether this reply may search the web (daily limit, decided at its start).
+  allow_web: bool,
+  /// Web searches this reply has made.
+  web_searches: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-/// Daily-limited tools, decided once when a reply starts. The limits count
-/// replies that use a tool, not calls: one question often takes several.
-#[derive(Clone, Copy)]
-struct AllowedTools {
-  web: bool,
-  python: bool,
-}
-
-impl AllowedTools {
-  async fn check(state: &AppState, user_id: &str) -> Self {
-    let limits = &state.config.limits;
-    let (web, python) = tokio::join!(
-      usage::require_left(&state.db, limits, user_id, Metric::WebSearches),
-      usage::require_left(&state.db, limits, user_id, Metric::PythonRuns),
-    );
-    Self {
-      web: web.is_ok(),
-      python: python.is_ok(),
-    }
-  }
-
-  /// Prompt line for tools that are missing, so the model can say why.
-  fn note(self) -> Option<&'static str> {
-    match (self.web, self.python) {
-      (true, true) => None,
-      (false, true) => Some(
-        "The user has used up web search for today, so web_search is not available in this reply. If the answer needs it, say so and mention it comes back at midnight UTC.",
-      ),
-      (true, false) => Some(
-        "The user has used up Python for today, so python is not available in this reply. Work without it, and if the answer needs it, say so and mention it comes back at midnight UTC.",
-      ),
-      (false, false) => Some(
-        "The user has used up web search and Python for today, so web_search and python are not available in this reply. If the answer needs them, say so and mention they come back at midnight UTC.",
-      ),
-    }
-  }
-}
+/// Prompt line when web search is missing, so the model can say why.
+const NO_WEB_NOTE: &str = "The user has used up web search for today, so web_search is not available in this reply. If the answer needs it, say so and mention it comes back at midnight UTC.";
 
 /// Web searches one reply may make (each is a paid call of its own).
 const MAX_WEB_SEARCHES_PER_REPLY: usize = 6;
@@ -1015,7 +925,7 @@ pub struct ChatToolCallDto {
   /// Wall-clock run time.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub duration_ms: Option<u64>,
-  /// Figures produced by a `python` (code interpreter) call.
+  /// Figures produced by a `python` call.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub images: Vec<ChatImageDto>,
 }
@@ -1041,22 +951,18 @@ pub struct ChatImageDto {
 type ToolEvent = ChatToolCallDto;
 
 impl ToolCtx {
-  /// Count a use of a limited tool. The first one in a reply counts against
-  /// the user's daily limit; every one counts against the server budget.
-  /// Returns how often this reply has used it.
-  async fn count_paid_use(&self, metric: Metric, tokens: i64) -> usize {
-    let n = match self.paid_uses.lock() {
-      Ok(mut uses) => {
-        let n = uses.entry(metric).or_insert(0);
-        *n += 1;
-        *n
-      }
-      Err(_) => 1,
-    };
+  /// Count a web search. The first one in a reply counts against the user's
+  /// daily limit; every one counts against the server budget. Returns how many
+  /// this reply has made.
+  async fn count_web_search(&self) -> usize {
+    let n = self
+      .web_searches
+      .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+      + 1;
     if n == 1 {
-      usage::record(&self.db, &self.user_id, metric).await;
+      usage::record(&self.db, &self.user_id, Metric::WebSearches).await;
     }
-    usage::add_global_tokens(&self.db, tokens).await;
+    usage::add_global_tokens(&self.db, usage::WEB_SEARCH_TOKENS).await;
     n
   }
 
@@ -1149,16 +1055,6 @@ impl ToolCtx {
     }
   }
 
-  fn container_id(&self) -> Option<String> {
-    self.container.lock().ok().and_then(|g| g.clone())
-  }
-
-  fn set_container(&self, id: Option<String>) {
-    if let Ok(mut guard) = self.container.lock() {
-      *guard = id;
-    }
-  }
-
   /// Record a tool finish. Output is capped so a transcript stays readable.
   fn finish_event(&self, idx: usize, result: &Result<String, String>, duration_ms: u64) {
     if let Ok(mut guard) = self.events.lock()
@@ -1240,6 +1136,22 @@ fn page_label(start: Option<i32>, end: Option<i32>) -> Option<String> {
   }
 }
 
+/// Drop the private-use citation tokens some models write into search answers
+/// (`\u{e200}cite\u{e202}turn0search0\u{e201}`).
+fn strip_citation_tokens(text: &str) -> String {
+  let mut out = String::with_capacity(text.len());
+  let mut inside = false;
+  for c in text.chars() {
+    match c {
+      '\u{e200}' => inside = true,
+      '\u{e201}' => inside = false,
+      _ if !inside => out.push(c),
+      _ => {}
+    }
+  }
+  out.trim().to_string()
+}
+
 fn snippet(content: &str, len: usize) -> String {
   let clean = content.split_whitespace().collect::<Vec<_>>().join(" ");
   if clean.chars().count() > len {
@@ -1276,9 +1188,7 @@ async fn retrieve_docs(
   }
   // Embed the query; without an embedding this degrades to keyword search.
   let vec_literal: Option<String> =
-    match crate::utils::embeddings::embed_query(&ctx.openai_api_key, &ctx.embedding_model, &query)
-      .await
-    {
+    match crate::utils::embeddings::embed_query(&ctx.api_key, &ctx.embedding_model, &query).await {
       Ok(v) => Some(format!(
         "[{}]",
         v.iter()
@@ -1378,10 +1288,8 @@ LIMIT 8
   Ok((out, sources))
 }
 
-/// Run OpenAI's hosted `web_search` tool through a small Responses API
-/// grounding call and return cited text + sources. This keeps the native
-/// server-tool behavior (model-triggered search, grounded synthesis, inline
-/// `url_citation` annotations) while the main turn loop only emits `function`
+/// Search the web with OpenRouter's search tool through a small grounding call,
+/// and return the cited text + sources. The main loop only emits `function`
 /// tools (which is what the Svelte client renders as tool calls).
 async fn run_web_search(
   ctx: &ToolCtx,
@@ -1391,12 +1299,10 @@ async fn run_web_search(
   if query.is_empty() {
     return Err("query must not be empty".to_string());
   }
-  if !ctx.allowed.web {
+  if !ctx.allow_web {
     return Err("web search is used up for today".to_string());
   }
-  let uses = ctx
-    .count_paid_use(Metric::WebSearches, usage::WEB_SEARCH_TOKENS)
-    .await;
+  let uses = ctx.count_web_search().await;
   if uses > MAX_WEB_SEARCHES_PER_REPLY {
     return Err(format!(
       "only {MAX_WEB_SEARCHES_PER_REPLY} web searches per reply; answer with what you have"
@@ -1407,21 +1313,18 @@ async fn run_web_search(
     .build()
     .map_err(|e| format!("search client failed: {e}"))?;
   let res = client
-    .post(OPENAI_RESPONSES_URL)
-    .bearer_auth(&ctx.openai_api_key)
+    .post(RESPONSES_URL)
+    .bearer_auth(&ctx.api_key)
     .json(&serde_json::json!({
       "model": ctx.web_search_model,
       "input": query,
       "reasoning": { "effort": reasoning_effort(&ctx.web_search_model) },
+      "instructions": "Search the web for the user's query, then answer it in a short factual summary based only on the results.",
       "tools": [{
-        "type": "web_search",
-        "search_context_size": "medium",
+        "type": "openrouter:web_search",
+        // The cheapest engine; five results are plenty for one query.
+        "parameters": { "engine": "parallel", "mode": "fast", "max_results": 5 },
       }],
-      // The agent asked for a web search, so require the tool rather than let
-      // the model answer from memory under `tool_choice: "auto"`.
-      "tool_choice": { "type": "web_search" },
-      // Full source list, not just the inline citations the model kept.
-      "include": ["web_search_call.action.sources"],
       "store": false,
     }))
     .send()
@@ -1470,9 +1373,8 @@ async fn run_web_search(
   let content = text_part
     .and_then(|p| p.get("text"))
     .and_then(|t| t.as_str())
-    .unwrap_or("")
-    .trim()
-    .to_string();
+    .map(strip_citation_tokens)
+    .unwrap_or_default();
   let annotations = text_part
     .and_then(|p| p.get("annotations"))
     .and_then(|a| a.as_array())
@@ -1513,8 +1415,10 @@ async fn run_web_search(
     });
   };
 
-  // Cited sources first, with the cited span as the excerpt.
-  for ann in annotations.iter() {
+  // Cited sources first (the rest are marked `uncited`), at most eight.
+  let mut annotations = annotations;
+  annotations.sort_by_key(|a| a.get("uncited").and_then(|u| u.as_bool()).unwrap_or(false));
+  for ann in annotations.iter().take(8) {
     if ann.get("type").and_then(|t| t.as_str()) != Some("url_citation") {
       continue;
     }
@@ -1524,27 +1428,13 @@ async fn run_web_search(
       .unwrap_or("")
       .to_string();
     let title = ann.get("title").and_then(|t| t.as_str()).map(String::from);
-    let excerpt = (|| {
-      let start = ann.get("start_index").and_then(|i| i.as_u64())? as usize;
-      let end = ann.get("end_index").and_then(|i| i.as_u64())? as usize;
-      let slice = content.get(start..end.min(content.len()))?;
-      (!slice.trim().is_empty()).then(|| snippet(slice, 220))
-    })();
+    let excerpt = ann
+      .get("content")
+      .and_then(|c| c.as_str())
+      .filter(|c| !c.trim().is_empty())
+      .map(|c| snippet(c, 220));
     push_source(&mut sources, &mut seen, &mut lines, url, title, excerpt);
   }
-  // Then the pages the model actually visited but did not cite inline, so the
-  // answer stays traceable even when the model cites only its top source.
-  let extra = output
-    .iter()
-    .filter(|item| item.get("type").and_then(|t| t.as_str()) == Some("web_search_call"))
-    .filter_map(|item| item.pointer("/action/sources").and_then(|s| s.as_array()))
-    .flatten()
-    .filter_map(|s| s.get("url").and_then(|u| u.as_str()).map(String::from))
-    .take(8);
-  for url in extra {
-    push_source(&mut sources, &mut seen, &mut lines, url, None, None);
-  }
-
   if !lines.is_empty() {
     out.push_str("\n\nSources:\n");
     out.push_str(&lines.join("\n"));
@@ -1637,23 +1527,11 @@ fn fn_tool(
 /// Name of the code-interpreter step in transcripts and the UI stream.
 const PYTHON_TOOL: &str = "python";
 
-/// OpenAI's hosted code interpreter. Reuses `container` when given so
-/// variables survive between steps and turns; otherwise a fresh one.
-fn code_interpreter_tool(container: Option<&str>) -> serde_json::Value {
-  let container = match container {
-    Some(id) => serde_json::json!(id),
-    None => serde_json::json!({ "type": "auto", "memory_limit": "1g" }),
-  };
-  serde_json::json!({ "type": "code_interpreter", "container": container })
-}
-
-/// `python` as a function tool, for chat models whose provider has no hosted
-/// code interpreter (OpenRouter drops `code_interpreter` silently). The server
-/// runs the code on OpenAI's interpreter itself ([`run_python`]).
+/// `python`: runs in the user's browser (see [`run_python`]).
 fn python_fn_tool() -> serde_json::Value {
   fn_tool(
     PYTHON_TOOL,
-    "Run Python 3 in a sandbox (numpy, pandas, matplotlib, sympy, scipy). State persists between calls in this chat. Returns stdout/stderr and the last expression's value; matplotlib figures (plt.show() or saved images) are shown to the user automatically. Print what you need to see.",
+    "Run Python 3 in the user's browser (numpy, pandas, matplotlib, sympy, scipy). No files and no internet. State persists between calls while the chat stays open. Returns stdout/stderr and the last expression's value; matplotlib figures (plt.show() or saved images) are shown to the user automatically. Print what you need to see.",
     serde_json::json!({
       "code": { "type": "string", "description": "Complete Python code to run." }
     }),
@@ -1661,22 +1539,10 @@ fn python_fn_tool() -> serde_json::Value {
   )
 }
 
-/// `hosted_python`: send OpenAI's native `code_interpreter` (OpenAI chat
-/// models); otherwise `python` is a function tool the server executes.
-fn tool_defs(
-  container: Option<&str>,
-  hosted_python: bool,
-  allowed: AllowedTools,
-) -> Vec<serde_json::Value> {
-  let mut tools = Vec::new();
-  if allowed.python {
-    tools.push(if hosted_python {
-      code_interpreter_tool(container)
-    } else {
-      python_fn_tool()
-    });
-  }
-  if allowed.web {
+/// Tools for one step; `web_search` only while the user has some left today.
+fn tool_defs(allow_web: bool) -> Vec<serde_json::Value> {
+  let mut tools = vec![python_fn_tool()];
+  if allow_web {
     tools.push(fn_tool(
       "web_search",
       "Search the live web. Returns a grounded summary plus sources marked [W1], [W2], … with titles and URLs. Cite those markers.",
@@ -2615,9 +2481,7 @@ struct AccCall {
   arguments: String,
 }
 
-/// Start one model step. A reused code-interpreter container that has
-/// expired (OpenAI drops them after ~20 idle minutes) fails the request with
-/// a 400; retry once with a fresh container.
+/// Start one model step.
 async fn post_step(
   http: &reqwest::Client,
   ctx: &ToolCtx,
@@ -2625,392 +2489,194 @@ async fn post_step(
   system: &str,
   input: &[serde_json::Value],
 ) -> Result<reqwest::Response, String> {
-  let mut last_err = String::from("model request failed");
-  for attempt in 0..2 {
-    let container = ctx.container_id();
-    let res = http
-      .post(responses_url(model))
-      .bearer_auth(&ctx.chat_api_key)
-      .json(&serde_json::json!({
-        "model": model,
-        "instructions": system,
-        "input": input,
-        "tools": tool_defs(container.as_deref(), !uses_openrouter(model), ctx.allowed),
-        "parallel_tool_calls": true,
-        "tool_choice": "auto",
-        "reasoning": { "effort": reasoning_effort(model), "summary": "auto" },
-        // Keep the transcript stateless (no server-side response storage) but
-        // still hand reasoning back to the model on the next step. Code
-        // interpreter outputs carry the logs and figures.
-        "include": ["reasoning.encrypted_content", "code_interpreter_call.outputs"],
-        "store": false,
-        "stream": true,
-      }))
-      .send()
-      .await
-      .map_err(|e| format!("model request failed: {e}"))?;
-    if res.status().is_success() {
-      return Ok(res);
-    }
-    let status = res.status();
-    let body = res.text().await.unwrap_or_default();
-    if attempt == 0
-      && container.is_some()
-      && status == StatusCode::BAD_REQUEST
-      && body.to_ascii_lowercase().contains("container")
-    {
-      ctx.set_container(None);
-      continue;
-    }
-    last_err = format!(
-      "model request failed (HTTP {status}): {}",
-      snippet(&body, 300)
-    );
-    break;
+  let res = http
+    .post(RESPONSES_URL)
+    .bearer_auth(&ctx.api_key)
+    .json(&serde_json::json!({
+      "model": model,
+      "instructions": system,
+      "input": input,
+      "tools": tool_defs(ctx.allow_web),
+      "parallel_tool_calls": true,
+      "tool_choice": "auto",
+      "reasoning": { "effort": reasoning_effort(model), "summary": "auto" },
+      // Keep the transcript stateless (no server-side response storage) but
+      // still hand reasoning back to the model on the next step.
+      "include": ["reasoning.encrypted_content"],
+      "store": false,
+      "stream": true,
+    }))
+    .send()
+    .await
+    .map_err(|e| format!("model request failed: {e}"))?;
+  if res.status().is_success() {
+    return Ok(res);
   }
-  Err(last_err)
+  let status = res.status();
+  let body = res.text().await.unwrap_or_default();
+  Err(format!(
+    "model request failed (HTTP {status}): {}",
+    snippet(&body, 300)
+  ))
 }
 
-/// A code-interpreter call streaming inside one model step.
-struct PyCall {
-  idx: usize,
-  started: std::time::Instant,
-  code: String,
-  /// `tool-input-available` was sent (the code is final).
-  input_sent: bool,
-}
-
-/// Escape a code delta as the inside of a JSON string, so the streamed
-/// `{"code":"…` input stays parseable as partial JSON on the client.
-fn json_str_inner(text: &str) -> String {
-  let quoted = serde_json::to_string(text).unwrap_or_default();
-  quoted
-    .strip_prefix('"')
-    .and_then(|q| q.strip_suffix('"'))
-    .unwrap_or("")
-    .to_string()
-}
-
-/// Caps on what one call keeps: figures per call and inline (fallback) size.
+/// Most figures kept from one `python` call.
 const MAX_FIGURES_PER_CALL: usize = 8;
-const MAX_INLINE_FIGURE_BYTES: usize = 600_000;
+/// Body limit of a posted result; Vercel refuses anything over 4.5 MB.
+const MAX_TOOL_RESULT_BYTES: usize = 4_300_000;
+/// How long a reply waits for the browser. The page stops code after 60 s;
+/// the rest covers the first download of Python on a slow connection.
+const BROWSER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
-/// Copy one `data:image/…;base64,…` figure to R2 and return a displayable
-/// link. Falls back to keeping a small figure inline when the upload fails.
-async fn store_figure(ctx: &ToolCtx, data_url: &str) -> Option<ChatImageDto> {
+/// Store one PNG figure from the browser in R2, next to the chat's others.
+async fn store_figure(
+  state: &AppState,
+  user_id: &str,
+  chat_id: &str,
+  data_url: &str,
+) -> Option<ChatImageDto> {
   use base64::Engine;
-  let (meta, payload) = data_url.strip_prefix("data:")?.split_once(',')?;
-  let media_type = meta.strip_suffix(";base64")?.to_string();
-  if !media_type.starts_with("image/") {
-    return None;
-  }
-  let ext = match media_type.as_str() {
-    "image/jpeg" => "jpg",
-    "image/svg+xml" => "svg",
-    "image/gif" => "gif",
-    "image/webp" => "webp",
-    _ => "png",
-  };
-  let id = crate::utils::id::new_id();
+  let payload = data_url.strip_prefix("data:image/png;base64,")?;
   let bytes = base64::engine::general_purpose::STANDARD
     .decode(payload.trim())
-    .ok()?;
-  let key = format!(
-    "{}{id}.{ext}",
-    chat_media_prefix(&ctx.user_id, &ctx.chat_id)
-  );
-  let stored = crate::utils::s3::put_bytes(&ctx.s3, &ctx.bucket, &key, bytes, &media_type).await;
-  if stored.is_ok()
-    && let Ok(url) =
-      crate::utils::s3::presign_get(&ctx.s3, &ctx.bucket, &key, IMAGE_PRESIGN_SECS).await
-  {
-    return Some(ChatImageDto {
+    .ok()
+    .filter(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"))?;
+  let id = crate::utils::id::new_id();
+  let key = format!("{}{id}.png", chat_media_prefix(user_id, chat_id));
+  let (s3, bucket) = (&state.s3, &state.config.s3_bucket);
+  let stored = async {
+    crate::utils::s3::put_bytes(s3, bucket, &key, bytes, "image/png").await?;
+    crate::utils::s3::presign_get(s3, bucket, &key, IMAGE_PRESIGN_SECS).await
+  };
+  match stored.await {
+    Ok(url) => Some(ChatImageDto {
       id,
-      media_type,
+      media_type: "image/png".to_string(),
       key,
       url,
-    });
+    }),
+    Err(e) => {
+      eprintln!("chat {chat_id}: figure upload failed: {e}");
+      None
+    }
   }
-  if let Err(e) = stored {
-    eprintln!("chat {}: figure upload failed: {e}", ctx.chat_id);
-  }
-  (data_url.len() <= MAX_INLINE_FIGURE_BYTES).then(|| ChatImageDto {
-    id,
-    media_type,
-    key: String::new(),
-    url: data_url.to_string(),
-  })
 }
 
-/// Run one `python` function call on OpenAI's hosted code interpreter via a
-/// small Responses call (`web_search_model`, tool forced), reusing the chat's
-/// container so state carries across calls. Returns the logs and figures.
-async fn run_python(ctx: &ToolCtx, code: &str) -> Result<(String, Vec<ChatImageDto>), String> {
+/// What the browser reports back for one `python` call.
+#[derive(Debug, Serialize, Deserialize)]
+struct BrowserResult {
+  ok: bool,
+  output: String,
+  images: Vec<ChatImageDto>,
+}
+
+/// `POST /api/chats/:id/tool-results` body.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ToolResultBody {
+  /// `toolCallId` from the stream.
+  pub call_id: String,
+  /// `false` when the code raised or timed out; `output` then says why.
+  pub ok: bool,
+  /// What the code printed, or the error.
+  pub output: String,
+  /// Figures as `data:image/png;base64,…` URLs (max 8).
+  #[serde(default)]
+  pub images: Vec<String>,
+}
+
+/// Hand the running reply the output of a `python` call the page just ran.
+#[utoipa::path(
+    post,
+    path = "/api/chats/{id}/tool-results",
+    operation_id = "chat.postToolResult",
+    tag = "chat",
+    security(("session" = [])),
+    params(("id" = String, Path, description = "Chat id")),
+    request_body = ToolResultBody,
+    responses(
+        (status = 204, description = "Result delivered"),
+        (status = 401, description = "Not authenticated", body = ErrorBody),
+        (status = 404, description = "Chat not found", body = ErrorBody),
+        (status = 409, description = "No reply is waiting for this call", body = ErrorBody),
+    )
+)]
+pub async fn post_tool_result(
+  State(state): State<AppState>,
+  auth: AuthUser,
+  Path(id): Path<String>,
+  Json(body): Json<ToolResultBody>,
+) -> Response {
+  let chat = match owned_chat(&state.db, auth.user_id(), &id).await {
+    Ok(c) => c,
+    Err(e) => return e,
+  };
+  let not_waiting = || {
+    error_response(
+      StatusCode::CONFLICT,
+      "no reply is waiting for this result any more",
+    )
+  };
+  // Checked before storing figures, so only a real call can store any.
+  if !super::chat_live::awaits_tool(chat.live_turn.as_ref(), &body.call_id) {
+    return not_waiting();
+  }
+  let images = body
+    .images
+    .iter()
+    .take(MAX_FIGURES_PER_CALL)
+    .map(|url| store_figure(&state, auth.user_id(), &id, url));
+  let result = BrowserResult {
+    ok: body.ok,
+    output: clip(&body.output, 24_000),
+    images: futures::future::join_all(images)
+      .await
+      .into_iter()
+      .flatten()
+      .collect(),
+  };
+  let value = serde_json::to_value(result).unwrap_or_default();
+  match super::chat_live::deliver_tool(&state.db, &id, &body.call_id, value).await {
+    Ok(true) => StatusCode::NO_CONTENT.into_response(),
+    Ok(false) => not_waiting(),
+    Err(e) => {
+      eprintln!("chat {id}: saving a tool result failed: {e}");
+      error_response(StatusCode::INTERNAL_SERVER_ERROR, "database error")
+    }
+  }
+}
+
+/// Wait for the page to run `code` and post the result. Returns what it
+/// printed and its figures.
+async fn run_python(
+  ctx: &ToolCtx,
+  call_id: &str,
+  code: &str,
+  tx: &SseTx,
+) -> Result<(String, Vec<ChatImageDto>), String> {
   if code.trim().is_empty() {
     return Err("code must not be empty".to_string());
   }
-  if !ctx.allowed.python {
-    return Err("python is used up for today".to_string());
-  }
-  let first = ctx.count_paid_use(Metric::PythonRuns, 0).await == 1;
-  if first {
-    // The sandbox is billed once per session, not per call.
-    usage::add_global_tokens(&ctx.db, usage::PYTHON_TOKENS).await;
-  }
-  let client = reqwest::Client::builder()
-    .timeout(std::time::Duration::from_secs(180))
-    .build()
-    .map_err(|e| format!("python client failed: {e}"))?;
-  let mut body = serde_json::Value::Null;
-  for attempt in 0..2 {
-    let container = ctx.container_id();
-    let res = client
-      .post(OPENAI_RESPONSES_URL)
-      .bearer_auth(&ctx.openai_api_key)
-      .json(&serde_json::json!({
-        "model": ctx.web_search_model,
-        "instructions": "You are a code runner. Call the python tool exactly once with the user's code, verbatim: do not edit, fix, or add to it. Then reply with the single word: done.",
-        "input": code,
-        "reasoning": { "effort": reasoning_effort(&ctx.web_search_model) },
-        "tools": [code_interpreter_tool(container.as_deref())],
-        "tool_choice": { "type": "code_interpreter" },
-        "include": ["code_interpreter_call.outputs"],
-        "store": false,
-      }))
-      .send()
-      .await
-      .map_err(|e| format!("python request failed: {e}"))?;
-    let status = res.status();
-    if status.is_success() {
-      body = res
-        .json()
-        .await
-        .map_err(|e| format!("python decode failed: {e}"))?;
-      break;
-    }
-    let text = res.text().await.unwrap_or_default();
-    // An expired container (OpenAI drops idle ones) fails with a 400: retry fresh.
-    if attempt == 0
-      && container.is_some()
-      && status == StatusCode::BAD_REQUEST
-      && text.to_ascii_lowercase().contains("container")
-    {
-      ctx.set_container(None);
-      continue;
-    }
-    return Err(format!(
-      "python run failed (HTTP {status}): {}",
-      snippet(&text, 300)
-    ));
-  }
-  ctx.add_tokens(response_tokens(body.get("usage"))).await;
-  if let Some(err) = body.get("error").filter(|e| !e.is_null()) {
-    let msg = err
-      .get("message")
-      .and_then(|m| m.as_str())
-      .unwrap_or("python run failed");
-    return Err(msg.to_string());
-  }
-  let calls: Vec<serde_json::Value> = body
-    .get("output")
-    .and_then(|o| o.as_array())
-    .map(|items| {
-      items
-        .iter()
-        .filter(|i| i.get("type").and_then(|t| t.as_str()) == Some("code_interpreter_call"))
-        .cloned()
-        .collect()
-    })
-    .unwrap_or_default();
-  if calls.is_empty() {
-    return Err("the code interpreter did not run the code".to_string());
-  }
-  let mut logs = Vec::new();
-  let mut figures = Vec::new();
-  let mut failed = false;
-  for call in &calls {
-    if let Some(container) = call.get("container_id").and_then(|v| v.as_str()) {
-      ctx.set_container(Some(container.to_string()));
-    }
-    let status = call
-      .get("status")
-      .and_then(|v| v.as_str())
-      .unwrap_or("completed");
-    failed |= status == "failed" || status == "incomplete";
-    for out in call
-      .get("outputs")
-      .and_then(|v| v.as_array())
-      .into_iter()
-      .flatten()
-    {
-      match out.get("type").and_then(|t| t.as_str()) {
-        Some("logs") => {
-          if let Some(l) = out.get("logs").and_then(|l| l.as_str()) {
-            logs.push(l.to_string());
-          }
-        }
-        Some("image") => {
-          if let Some(u) = out.get("url").and_then(|u| u.as_str()) {
-            figures.push(u.to_string());
-          }
-        }
-        _ => {}
+  let started = std::time::Instant::now();
+  while started.elapsed() < BROWSER_TIMEOUT {
+    match super::chat_live::tool_result(&ctx.db, &ctx.chat_id, call_id).await {
+      Ok(Some(value)) => {
+        let result: BrowserResult =
+          serde_json::from_value(value).map_err(|e| format!("unreadable python result: {e}"))?;
+        return if result.ok {
+          Ok((result.output, result.images))
+        } else {
+          Err(result.output)
+        };
       }
+      Ok(None) => {}
+      Err(e) => eprintln!("chat {}: reading a tool result failed: {e}", ctx.chat_id),
     }
-  }
-  let logs = logs.join("\n");
-  if failed {
-    return Err(if logs.trim().is_empty() {
-      "The Python run did not finish.".to_string()
-    } else {
-      logs
-    });
-  }
-  let images: Vec<ChatImageDto> = futures::future::join_all(
-    figures
-      .iter()
-      .take(MAX_FIGURES_PER_CALL)
-      .map(|url| store_figure(ctx, url)),
-  )
-  .await
-  .into_iter()
-  .flatten()
-  .collect();
-  Ok((logs, images))
-}
-
-/// A finished `code_interpreter_call` item: emit its result, store figures,
-/// and return the item trimmed for replay (figures dropped — the model has
-/// already seen them, and base64 would bloat every later step).
-async fn finish_python_call(
-  ui: &mut UiOut<'_>,
-  ctx: &ToolCtx,
-  item: &serde_json::Value,
-  py: &mut std::collections::HashMap<String, PyCall>,
-) -> serde_json::Value {
-  let item_id = item
-    .get("id")
-    .and_then(|v| v.as_str())
-    .unwrap_or_default()
-    .to_string();
-  if let Some(container) = item.get("container_id").and_then(|v| v.as_str()) {
-    ctx.set_container(Some(container.to_string()));
-  }
-  if ctx.count_paid_use(Metric::PythonRuns, 0).await == 1 {
-    usage::add_global_tokens(&ctx.db, usage::PYTHON_TOKENS).await;
-  }
-  let code = item
-    .get("code")
-    .and_then(|v| v.as_str())
-    .unwrap_or_default()
-    .to_string();
-  let call = match py.remove(&item_id) {
-    Some(call) => call,
-    // No `output_item.added` seen: open the step now.
-    None => {
-      ui.end_parts().await;
-      let idx = ctx.start_event(&item_id, PYTHON_TOOL, "", serde_json::json!({}));
-      ui.tool_part(idx);
-      send_json(
-        ui.tx,
-        serde_json::json!({"type": "tool-input-start", "toolCallId": item_id, "toolName": PYTHON_TOOL}),
-      )
-      .await;
-      PyCall {
-        idx,
-        started: std::time::Instant::now(),
-        code: String::new(),
-        input_sent: false,
-      }
+    if tx.is_closed() {
+      return Err("Python runs in the user's browser, and they closed or reloaded the page. Answer without it.".to_string());
     }
-  };
-  let code = if code.is_empty() { call.code } else { code };
-  let arguments = serde_json::json!({
-    "code": code,
-    "container_id": ctx.container_id(),
-  });
-  ctx.set_event_input(call.idx, code.lines().next().unwrap_or(""), arguments);
-  if !call.input_sent {
-    send_json(
-      ui.tx,
-      serde_json::json!({
-        "type": "tool-input-available",
-        "toolCallId": item_id,
-        "toolName": PYTHON_TOOL,
-        "input": { "code": code },
-      }),
-    )
-    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
   }
-
-  let outputs = item
-    .get("outputs")
-    .and_then(|v| v.as_array())
-    .cloned()
-    .unwrap_or_default();
-  let logs = outputs
-    .iter()
-    .filter(|o| o.get("type").and_then(|t| t.as_str()) == Some("logs"))
-    .filter_map(|o| o.get("logs").and_then(|l| l.as_str()))
-    .collect::<Vec<_>>()
-    .join("\n");
-  let figures: Vec<&str> = outputs
-    .iter()
-    .filter(|o| o.get("type").and_then(|t| t.as_str()) == Some("image"))
-    .filter_map(|o| o.get("url").and_then(|u| u.as_str()))
-    .take(MAX_FIGURES_PER_CALL)
-    .collect();
-  let images: Vec<ChatImageDto> =
-    futures::future::join_all(figures.iter().map(|url| store_figure(ctx, url)))
-      .await
-      .into_iter()
-      .flatten()
-      .collect();
-
-  let status = item
-    .get("status")
-    .and_then(|v| v.as_str())
-    .unwrap_or("completed");
-  let elapsed = call.started.elapsed().as_millis() as u64;
-  if status == "failed" || status == "incomplete" {
-    let err = if logs.trim().is_empty() {
-      "The Python run did not finish.".to_string()
-    } else {
-      logs.clone()
-    };
-    ctx.finish_event(call.idx, &Err(err.clone()), elapsed);
-    send_json(
-      ui.tx,
-      serde_json::json!({
-        "type": "tool-output-error",
-        "toolCallId": item_id,
-        "errorText": clip(&err, 2_000),
-      }),
-    )
-    .await;
-  } else {
-    ctx.finish_event(call.idx, &Ok(logs.clone()), elapsed);
-    ctx.set_event_images(call.idx, images.clone());
-    let images_json: Vec<serde_json::Value> = images
-      .iter()
-      .map(|i| serde_json::json!({ "id": i.id, "media_type": i.media_type, "url": i.url }))
-      .collect();
-    send_json(
-      ui.tx,
-      serde_json::json!({
-        "type": "tool-output-available",
-        "toolCallId": item_id,
-        "output": { "logs": clip(&logs, 12_000), "images": images_json },
-      }),
-    )
-    .await;
-  }
-
-  let mut replay = item.clone();
-  if let Some(list) = replay.get_mut("outputs").and_then(|v| v.as_array_mut()) {
-    list.retain(|o| o.get("type").and_then(|t| t.as_str()) == Some("logs"));
-  }
-  replay
+  Err("the browser did not finish running this in time. Answer without it.".to_string())
 }
 
 /// One model step. `true` when the model asked for tools and the loop should continue.
@@ -3028,7 +2694,6 @@ async fn stream_step(
   // stream order so the next step replays reasoning + calls faithfully.
   let mut items: Vec<serde_json::Value> = Vec::new();
   let mut calls: Vec<AccCall> = Vec::new();
-  let mut py: std::collections::HashMap<String, PyCall> = std::collections::HashMap::new();
   let mut buf: Vec<u8> = Vec::new();
   let mut stream = res.bytes_stream();
   while let Some(chunk) = stream.next().await {
@@ -3085,89 +2750,6 @@ async fn stream_step(
           }
         }
         "response.reasoning_summary_part.added" => ui.reasoning_break().await,
-        // Code interpreter: open the step as soon as the call starts, stream
-        // the code as tool input, and finish it when the item is done.
-        "response.output_item.added" => {
-          let Some(item) = event.get("item") else {
-            continue;
-          };
-          if item.get("type").and_then(|t| t.as_str()) != Some("code_interpreter_call") {
-            continue;
-          }
-          let item_id = item
-            .get("id")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string();
-          if item_id.is_empty() || py.contains_key(&item_id) {
-            continue;
-          }
-          ui.end_parts().await;
-          let idx = ctx.start_event(&item_id, PYTHON_TOOL, "", serde_json::json!({}));
-          ui.tool_part(idx);
-          send_json(
-            ui.tx,
-            serde_json::json!({"type": "tool-input-start", "toolCallId": item_id, "toolName": PYTHON_TOOL}),
-          )
-          .await;
-          py.insert(
-            item_id,
-            PyCall {
-              idx,
-              started: std::time::Instant::now(),
-              code: String::new(),
-              input_sent: false,
-            },
-          );
-        }
-        "response.code_interpreter_call_code.delta" => {
-          let item_id = event.get("item_id").and_then(|v| v.as_str()).unwrap_or("");
-          let delta = event.get("delta").and_then(|v| v.as_str()).unwrap_or("");
-          if let Some(call) = py.get_mut(item_id)
-            && !delta.is_empty()
-            && !call.input_sent
-          {
-            let prefix = if call.code.is_empty() {
-              "{\"code\":\""
-            } else {
-              ""
-            };
-            call.code.push_str(delta);
-            send_json(
-              ui.tx,
-              serde_json::json!({
-                "type": "tool-input-delta",
-                "toolCallId": item_id,
-                "inputTextDelta": format!("{prefix}{}", json_str_inner(delta)),
-              }),
-            )
-            .await;
-          }
-        }
-        "response.code_interpreter_call_code.done" => {
-          let item_id = event.get("item_id").and_then(|v| v.as_str()).unwrap_or("");
-          if let Some(call) = py.get_mut(item_id) {
-            if let Some(code) = event.get("code").and_then(|v| v.as_str()) {
-              call.code = code.to_string();
-            }
-            call.input_sent = true;
-            ctx.set_event_input(
-              call.idx,
-              call.code.lines().next().unwrap_or(""),
-              serde_json::json!({ "code": call.code }),
-            );
-            send_json(
-              ui.tx,
-              serde_json::json!({
-                "type": "tool-input-available",
-                "toolCallId": item_id,
-                "toolName": PYTHON_TOOL,
-                "input": { "code": call.code },
-              }),
-            )
-            .await;
-          }
-        }
         "response.output_item.done" => {
           let Some(item) = event.get("item") else {
             continue;
@@ -3193,10 +2775,6 @@ async fn stream_step(
             // Reasoning and message items must be replayed to keep the model's
             // chain coherent; `function_call` items are rebuilt from `calls`.
             "reasoning" | "message" => items.push(item.clone()),
-            "code_interpreter_call" => {
-              let replay = finish_python_call(ui, ctx, item, &mut py).await;
-              items.push(replay);
-            }
             _ => {}
           }
         }
@@ -3236,6 +2814,15 @@ async fn stream_step(
     }
     let idx = ctx.start_event(&id, &call.name, &input_summary(&args), args.clone());
     ui.tool_part(idx);
+    // Before the page hears of the call, so its answer always finds it.
+    if call.name == PYTHON_TOOL
+      && let Err(e) = super::chat_live::expect_tool(&ctx.db, &ctx.chat_id, &id).await
+    {
+      eprintln!(
+        "chat {}: registering a python call failed: {e}",
+        ctx.chat_id
+      );
+    }
     send_json(
       ui.tx,
       serde_json::json!({
@@ -3261,10 +2848,11 @@ async fn stream_step(
   let mut futs = FuturesUnordered::new();
   for (id, name, args, idx) in pending {
     let ctx = ctx.clone();
+    let tx = ui.tx.clone();
     futs.push(async move {
       let started = std::time::Instant::now();
       let (result, sources, images) = if name == PYTHON_TOOL {
-        match run_python(&ctx, &arg_str(&args, "code")).await {
+        match run_python(&ctx, &id, &arg_str(&args, "code"), &tx).await {
           Ok((logs, images)) => (Ok(logs), vec![], Some(images)),
           Err(e) => (Err(e), vec![], None),
         }
@@ -3294,12 +2882,11 @@ async fn stream_step(
     };
     ctx.finish_event(idx, &result, elapsed);
     if name == PYTHON_TOOL {
-      // Remember the container so later turns reuse it (see `last_container`).
       let code = arg_str(&args, "code");
       ctx.set_event_input(
         idx,
         code.lines().next().unwrap_or(""),
-        serde_json::json!({ "code": code, "container_id": ctx.container_id() }),
+        serde_json::json!({ "code": code }),
       );
     }
     for source in sources {
@@ -3448,25 +3035,6 @@ pub struct TurnPart {
   text: Option<String>,
 }
 
-/// The code-interpreter container the last `python` call in this chat used,
-/// so a follow-up turn can keep working with the same variables.
-fn last_container(transcript: &[ChatMessageDto]) -> Option<String> {
-  transcript.iter().rev().find_map(|m| {
-    m.parts
-      .iter()
-      .rev()
-      .filter_map(|p| p.tool.as_ref())
-      .filter(|t| t.name == PYTHON_TOOL)
-      .find_map(|t| {
-        t.arguments
-          .get("container_id")
-          .and_then(|c| c.as_str())
-          .filter(|c| c.starts_with("cntr_"))
-          .map(str::to_string)
-      })
-  })
-}
-
 fn latest_user_text(messages: &[TurnMessage]) -> String {
   messages
     .iter()
@@ -3497,20 +3065,12 @@ async fn send_message(
     return error_response(StatusCode::BAD_REQUEST, "content must be 1-8000 characters");
   }
   let chat_model_id = state.config.chat_model.clone();
-  let chat_key = match chat_api_key(&state.config, &chat_model_id) {
-    Some(k) => k,
-    None => {
-      return error_response(
-        StatusCode::BAD_GATEWAY,
-        "chat is not configured on this server",
-      );
-    }
+  let Some(api_key) = state.config.openrouter_api_key.clone() else {
+    return error_response(
+      StatusCode::BAD_GATEWAY,
+      "chat is not configured on this server",
+    );
   };
-  let openai_api_key = state.config.openai_api_key.clone().unwrap_or_default();
-  // Validates the configured model id the same way the title call does.
-  if let Err(e) = chat_model(&chat_model_id, &chat_key) {
-    return error_response(StatusCode::BAD_GATEWAY, e);
-  }
   let chat = match owned_chat(&state.db, auth.user_id(), &id).await {
     Ok(c) => c,
     Err(e) => return e,
@@ -3572,10 +3132,13 @@ async fn send_message(
   } else {
     format!("{SYSTEM_PROMPT}\n\n{note}")
   };
-  let allowed = AllowedTools::check(&state, auth.user_id()).await;
-  let prompt = match allowed.note() {
-    Some(note) => format!("{prompt}\n\n{note}"),
-    None => prompt,
+  let allow_web = usage::require_left(&state.db, limits, auth.user_id(), Metric::WebSearches)
+    .await
+    .is_ok();
+  let prompt = if allow_web {
+    prompt
+  } else {
+    format!("{prompt}\n\n{NO_WEB_NOTE}")
   };
   // Last line: when the conversation started (the first user message), so
   // the prompt stays identical on every turn of this chat. The live clock is
@@ -3595,23 +3158,19 @@ async fn send_message(
   let ctx = ToolCtx {
     db: state.db.clone(),
     user_id: auth.user_id().to_string(),
-    openai_api_key,
-    chat_api_key: chat_key.clone(),
+    api_key: api_key.clone(),
     embedding_model: state.config.embedding_model.clone(),
     web_search_model: state.config.web_search_model.clone(),
     sources: Arc::new(Mutex::new(Vec::new())),
     events: Arc::new(Mutex::new(Vec::new())),
     notify: Arc::new(tokio::sync::Notify::new()),
     scope: doc_scope,
-    s3: state.s3.clone(),
-    bucket: state.config.s3_bucket.clone(),
     chat_id: chat.id.clone(),
-    container: Arc::new(Mutex::new(last_container(&transcript))),
     markers: Arc::new(Mutex::new(std::collections::HashMap::new())),
     stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     timezone,
-    allowed,
-    paid_uses: Arc::default(),
+    allow_web,
+    web_searches: Arc::default(),
   };
   let message_id = format!("msg_{}", crate::utils::id::new_id());
   let (mut tx, rx) = futures::channel::mpsc::channel::<Result<Event, Infallible>>(32);
@@ -3640,7 +3199,7 @@ async fn send_message(
       &db,
       &chat_id,
       &ctx,
-      &chat_key,
+      &api_key,
       &chat_model_id,
       first_turn,
       answer,
@@ -3821,7 +3380,7 @@ async fn generate_title(
     .build()
     .map_err(|e| format!("client: {e}"))?;
   let res = client
-    .post(responses_url(chat_model_id))
+    .post(RESPONSES_URL)
     .bearer_auth(api_key)
     .json(&serde_json::json!({
       "model": chat_model_id,
@@ -3929,7 +3488,7 @@ pub async fn regenerate_title(
     Ok(c) => c,
     Err(e) => return e,
   };
-  let Some(api_key) = chat_api_key(&state.config, &state.config.chat_model) else {
+  let Some(api_key) = state.config.openrouter_api_key.clone() else {
     return error_response(
       StatusCode::BAD_GATEWAY,
       "chat is not configured on this server",
@@ -3963,9 +3522,8 @@ pub async fn regenerate_title(
 #[cfg(test)]
 mod tests {
   use super::{
-    ChatMessageDto, ChatPartDto, ChatToolCallDto, PYTHON_TOOL, TurnMessage, TurnPart,
-    assign_marker, clean_title, ilike_contains, json_str_inner, last_container, latest_user_text,
-    reasoning_effort, responses_url,
+    PYTHON_TOOL, TurnMessage, TurnPart, assign_marker, clean_title, ilike_contains,
+    latest_user_text, reasoning_effort,
   };
 
   #[test]
@@ -4004,18 +3562,6 @@ mod tests {
   }
 
   #[test]
-  fn model_provider_selects_responses_endpoint() {
-    assert_eq!(
-      responses_url("anthropic/claude-haiku-5.5"),
-      "https://openrouter.ai/api/v1/responses"
-    );
-    assert_eq!(
-      responses_url("gpt-6-luna"),
-      "https://api.openai.com/v1/responses"
-    );
-  }
-
-  #[test]
   fn follow_up_ignores_tool_parts() {
     let messages = vec![
       TurnMessage {
@@ -4050,84 +3596,27 @@ mod tests {
   }
 
   #[test]
-  fn code_deltas_stay_valid_json() {
-    let deltas = ["print(\"a\\tb\")", "\nx = {'k': 1}"];
-    let mut streamed = String::from("{\"code\":\"");
-    for d in deltas {
-      streamed.push_str(&json_str_inner(d));
+  fn web_search_is_only_offered_while_some_is_left() {
+    let names = |web| -> Vec<String> {
+      super::tool_defs(web)
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect()
+    };
+    assert!(names(true).contains(&"web_search".to_string()));
+    assert!(!names(false).contains(&"web_search".to_string()));
+    for web in [true, false] {
+      assert!(names(web).contains(&PYTHON_TOOL.to_string()));
+      assert!(names(web).contains(&"search_documents".to_string()));
     }
-    streamed.push_str("\"}");
-    let parsed: serde_json::Value = serde_json::from_str(&streamed).unwrap();
-    assert_eq!(parsed["code"], deltas.concat());
   }
 
   #[test]
-  fn python_is_a_function_tool_off_openai() {
-    let all = super::AllowedTools {
-      web: true,
-      python: true,
-    };
-    let hosted = super::tool_defs(None, true, all);
-    assert_eq!(hosted[0]["type"], "code_interpreter");
-    let fallback = super::tool_defs(Some("cntr_1"), false, all);
-    assert_eq!(fallback[0]["type"], "function");
-    assert_eq!(fallback[0]["name"], PYTHON_TOOL);
-    assert!(!fallback.iter().any(|t| t["type"] == "code_interpreter"));
-  }
-
-  #[test]
-  fn used_up_tools_are_not_offered() {
-    let none = super::AllowedTools {
-      web: false,
-      python: false,
-    };
-    for hosted in [true, false] {
-      let tools = super::tool_defs(None, hosted, none);
-      assert!(!tools.iter().any(|t| t["type"] == "code_interpreter"));
-      assert!(
-        !tools
-          .iter()
-          .any(|t| t["name"] == "web_search" || t["name"] == PYTHON_TOOL)
-      );
-      assert!(tools.iter().any(|t| t["name"] == "search_documents"));
-    }
-    assert!(none.note().unwrap().contains("web_search and python"));
-  }
-
-  #[test]
-  fn reuses_last_python_container() {
-    let call = |name: &str, container: &str| ChatPartDto {
-      kind: "tool".into(),
-      text: String::new(),
-      tool: Some(ChatToolCallDto {
-        name: name.into(),
-        input: String::new(),
-        arguments: serde_json::json!({ "container_id": container }),
-        status: "done".into(),
-        output: None,
-        call_id: String::new(),
-        duration_ms: None,
-        images: vec![],
-      }),
-    };
-    let msg = |parts: Vec<ChatPartDto>| ChatMessageDto {
-      role: "assistant".into(),
-      content: "x".into(),
-      sources: vec![],
-      tool_calls: vec![],
-      reasoning: String::new(),
-      parts,
-      created_at: String::new(),
-    };
-    let transcript = vec![
-      msg(vec![call(PYTHON_TOOL, "cntr_old")]),
-      msg(vec![
-        call(PYTHON_TOOL, "cntr_new"),
-        call("web_search", "cntr_x"),
-      ]),
-      msg(vec![]),
-    ];
-    assert_eq!(last_container(&transcript).as_deref(), Some("cntr_new"));
-    assert_eq!(last_container(&[]), None);
+  fn citation_tokens_are_removed() {
+    assert_eq!(
+      super::strip_citation_tokens("Carson won. \u{e200}cite\u{e202}turn0search0\u{e201}"),
+      "Carson won."
+    );
+    assert_eq!(super::strip_citation_tokens("plain"), "plain");
   }
 }

@@ -10,5 +10,5 @@
     "stylesheet": "./src/routes/layout.css",
     "functions": ["cn"]
   },
-  "ignorePatterns": ["build/**", ".svelte-kit/**", "dist/**", "openapi/schema.json"]
+  "ignorePatterns": ["static/**", "build/**", ".svelte-kit/**", "dist/**", "openapi/schema.json"]
 }

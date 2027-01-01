@@ -39,6 +39,12 @@ secrets, personal hostnames or private details in the repo.
   `try_consume` before the work, `refund` if it fails, and `add_*_tokens` for tokens used.
 - New limits go in `src/utils/limits.rs`, `.env.example` and `docs/limits.md`.
 
+## AI
+
+- OpenRouter is the only AI provider. Don't add another key or call a provider directly.
+- `python` runs in the browser, isolated (`frontend/static/python-sandbox.html`). Never give that iframe
+  `allow-same-origin`, and never widen its content policy.
+
 ## Checks
 
 - `cargo test --workspace`, `bun run check`, `bun run lint`.

@@ -21,8 +21,6 @@ pub enum Metric {
   ChatTokens,
   /// Replies that searched the web.
   WebSearches,
-  /// Replies that ran Python.
-  PythonRuns,
   /// Pages read into the search index (OCR included).
   IndexPages,
   Searches,
@@ -68,11 +66,10 @@ impl Window {
 
 impl Metric {
   /// The meters shown to the user, in display order.
-  pub const VISIBLE: [Metric; 7] = [
+  pub const VISIBLE: [Metric; 6] = [
     Metric::ChatMessages,
     Metric::ChatTokens,
     Metric::WebSearches,
-    Metric::PythonRuns,
     Metric::IndexPages,
     Metric::Searches,
     Metric::VoiceClips,
@@ -83,7 +80,6 @@ impl Metric {
       Metric::ChatMessages => "chat_messages",
       Metric::ChatTokens => "chat_tokens",
       Metric::WebSearches => "web_searches",
-      Metric::PythonRuns => "python_runs",
       Metric::IndexPages => "index_pages",
       Metric::Searches => "searches",
       Metric::RelatedSearches => "related_searches",
@@ -104,7 +100,6 @@ impl Metric {
       Metric::ChatMessages => "chat messages",
       Metric::ChatTokens => "AI tokens",
       Metric::WebSearches => "web search replies",
-      Metric::PythonRuns => "Python replies",
       Metric::IndexPages => "indexing pages",
       Metric::Searches => "AI searches",
       Metric::RelatedSearches => "related searches",
@@ -132,7 +127,6 @@ pub struct Limits {
   pub chat_messages: Limit,
   pub chat_tokens: Limit,
   pub web_searches: Limit,
-  pub python_runs: Limit,
   pub index_pages: Limit,
   pub searches: Limit,
   pub voice_clips: Limit,
@@ -153,7 +147,6 @@ impl Default for Limits {
       chat_messages: Some(20),
       chat_tokens: Some(500_000),
       web_searches: Some(5),
-      python_runs: Some(5),
       index_pages: Some(300),
       searches: Some(200),
       voice_clips: Some(20),
@@ -180,7 +173,6 @@ impl Limits {
       chat_messages: read("LIMIT_CHAT_MESSAGES_PER_DAY", d.chat_messages)?,
       chat_tokens: read("LIMIT_CHAT_TOKENS_PER_DAY", d.chat_tokens)?,
       web_searches: read("LIMIT_WEB_SEARCHES_PER_DAY", d.web_searches)?,
-      python_runs: read("LIMIT_PYTHON_RUNS_PER_DAY", d.python_runs)?,
       index_pages: read("LIMIT_INDEX_PAGES_PER_MONTH", d.index_pages)?,
       searches: read("LIMIT_SEARCHES_PER_DAY", d.searches)?,
       voice_clips: read("LIMIT_VOICE_CLIPS_PER_DAY", d.voice_clips)?,
@@ -210,7 +202,6 @@ impl Limits {
       Metric::ChatMessages => self.chat_messages,
       Metric::ChatTokens => self.chat_tokens,
       Metric::WebSearches => self.web_searches,
-      Metric::PythonRuns => self.python_runs,
       Metric::IndexPages => self.index_pages,
       Metric::Searches | Metric::RelatedSearches => self.searches,
       Metric::VoiceClips => self.voice_clips,

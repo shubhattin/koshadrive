@@ -18,8 +18,8 @@ use crate::utils::usage::{self, UsageError};
 /// One metered feature.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct UsageMeterDto {
-  /// `chat_messages`, `chat_tokens`, `web_searches`, `python_runs`,
-  /// `index_pages`, `searches` or `voice_clips`.
+  /// `chat_messages`, `chat_tokens`, `web_searches`, `index_pages`,
+  /// `searches` or `voice_clips`.
   pub metric: String,
   pub used: i64,
   /// `null` when unlimited.

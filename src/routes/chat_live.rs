@@ -91,7 +91,8 @@ async fn save(
   let row = StopRow::find_by_statement(Statement::from_sql_and_values(
     DbBackend::Postgres,
     r#"UPDATE "chats"
-       SET "liveTurn" = jsonb_build_object('message', $2::jsonb, 'updated_at', to_jsonb(now()))
+       SET "liveTurn" = "liveTurn"
+         || jsonb_build_object('message', $2::jsonb, 'updated_at', to_jsonb(now()))
        WHERE "id" = $1 AND "liveTurn" IS NOT NULL
        RETURNING ("stopRequestedAt" IS NOT NULL) AS "stop""#,
     [chat_id.into(), message.into()],
@@ -124,6 +125,65 @@ pub async fn finish(
   ))
   .await?;
   Ok(())
+}
+
+/// Note that the reply waits for the browser to run tool call `call_id`.
+/// `liveTurn.tools` maps each call to `null` while it runs, then its result.
+pub async fn expect_tool(db: &DbPool, chat_id: &str, call_id: &str) -> Result<(), sea_orm::DbErr> {
+  db.execute_raw(Statement::from_sql_and_values(
+    DbBackend::Postgres,
+    r#"UPDATE "chats"
+       SET "liveTurn" = jsonb_set("liveTurn", '{tools}',
+         COALESCE("liveTurn"->'tools', '{}'::jsonb) || jsonb_build_object($2::text, NULL))
+       WHERE "id" = $1 AND "liveTurn" IS NOT NULL"#,
+    [chat_id.into(), call_id.into()],
+  ))
+  .await
+  .map(|_| ())
+}
+
+/// Whether this live turn is still waiting for `call_id`.
+pub fn awaits_tool(live_turn: Option<&serde_json::Value>, call_id: &str) -> bool {
+  live_turn
+    .and_then(|t| t.get("tools")?.get(call_id))
+    .is_some_and(serde_json::Value::is_null)
+}
+
+/// Save the browser's result for `call_id`, once. `false` when nothing waits
+/// for it (answered already, or the reply ended).
+pub async fn deliver_tool(
+  db: &DbPool,
+  chat_id: &str,
+  call_id: &str,
+  result: serde_json::Value,
+) -> Result<bool, sea_orm::DbErr> {
+  let res = db
+    .execute_raw(Statement::from_sql_and_values(
+      DbBackend::Postgres,
+      r#"UPDATE "chats"
+         SET "liveTurn" = jsonb_set("liveTurn", ARRAY['tools', $2::text], $3::jsonb)
+         WHERE "id" = $1 AND jsonb_typeof("liveTurn"->'tools'->$2::text) = 'null'"#,
+      [chat_id.into(), call_id.into(), result.into()],
+    ))
+    .await?;
+  Ok(res.rows_affected() > 0)
+}
+
+/// The browser's result for `call_id`, once it has arrived.
+pub async fn tool_result(
+  db: &DbPool,
+  chat_id: &str,
+  call_id: &str,
+) -> Result<Option<serde_json::Value>, sea_orm::DbErr> {
+  let row = db
+    .query_one_raw(Statement::from_sql_and_values(
+      DbBackend::Postgres,
+      r#"SELECT "liveTurn"->'tools'->$2::text AS "result" FROM "chats"
+         WHERE "id" = $1 AND jsonb_typeof("liveTurn"->'tools'->$2::text) = 'object'"#,
+      [chat_id.into(), call_id.into()],
+    ))
+    .await?;
+  row.map(|r| r.try_get("", "result")).transpose()
 }
 
 /// Ask the running reply to stop. `false` when no reply is running.

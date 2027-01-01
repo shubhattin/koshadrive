@@ -13,7 +13,7 @@ ARG ALPINE_VERSION=3.22
 
 # ---------- 1. Rust API (musl) ----------
 FROM rust:${RUST_VERSION}-alpine AS api
-# musl-dev: libc headers; openssl-*: reqwest's default native-tls (via aisdk), linked statically.
+# musl-dev: libc headers; openssl-*: reqwest's default native-tls, linked statically.
 RUN apk add --no-cache musl-dev pkgconf openssl-dev openssl-libs-static
 WORKDIR /src
 # rust-toolchain.toml is intentionally not copied: the image already pins RUST_VERSION.
@@ -49,7 +49,7 @@ RUN bun run openapi-ts && bunx svelte-kit sync && bunx vite build
 
 # ---------- 3. Runtime ----------
 FROM alpine:${ALPINE_VERSION} AS runtime
-# ca-certificates: TLS to Postgres / R2 / OpenAI / the auth server.
+# ca-certificates: TLS to Postgres / R2 / OpenRouter / the auth server.
 RUN apk add --no-cache ca-certificates \
  && adduser -D -H -u 10001 app
 WORKDIR /app

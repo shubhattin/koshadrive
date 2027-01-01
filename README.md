@@ -17,7 +17,7 @@ scans included, and answers with a link to the passage it used.
 ## Run it
 
 You need Rust, [Bun](https://bun.sh), Postgres with `pgvector`, an S3-compatible bucket, a
-[Better Auth](https://better-auth.com) server for sign-in, and an OpenAI key.
+[Better Auth](https://better-auth.com) server for sign-in, and an OpenRouter key.
 
 ```bash
 cp .env.example .env.local     # fill it in
@@ -40,7 +40,8 @@ container.
 | Sign-in | Our own self-hosted [Better Auth](https://better-auth.com) server |
 | Database and search | Postgres: full-text search and `pgvector` |
 | Files | S3-compatible storage, such as Cloudflare R2 |
-| AI | OpenAI for indexing, OCR, chat, web search and Python; OpenRouter for voice and related terms |
+| AI models | [OpenRouter](https://openrouter.ai) for everything: chat, OCR, search vectors, web search, voice |
+| Python in chat | Runs in the user's own browser with [Pyodide](https://pyodide.org) |
 
 **Sign-in is self-hosted.** Koshadrive relies on a Better Auth instance we run ourselves instead of a
 paid sign-in service. It is a separate server that our other apps share, so one account works
