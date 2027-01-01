@@ -1,0 +1,15 @@
+/target
+node_modules
+.vercel/
+.env
+.env.*
+!.env.example
+
+# `cargo run --example db_export`
+export_out/
+
+__pycache__/
+
+# Third-party agent skills: installed locally from skills-lock.json, not redistributed
+.agents/
+.claude/

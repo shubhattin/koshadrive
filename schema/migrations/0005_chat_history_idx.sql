@@ -1,0 +1,1 @@
+CREATE INDEX "chats_userId_updatedAt_idx" ON "chats" USING btree ("userId","updatedAt" DESC NULLS LAST);

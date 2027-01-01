@@ -1,0 +1,18 @@
+{
+	"$schema": "https://openapi.vercel.sh/vercel.json",
+	"installCommand": "bun install",
+	"buildCommand": "VITE_VERCEL=true bun run --cwd frontend build && rm -rf .vercel/output && mkdir -p .vercel/output && cp -r frontend/.vercel/output/. .vercel/output/",
+	"regions": ["sin1"],
+	"functions": {
+		"api/vercel.rs": {
+			"maxDuration": 600,
+			"regions": ["sin1"]
+		}
+	},
+	"rewrites": [
+		{
+			"source": "/api/:path*",
+			"destination": "/api/vercel"
+		}
+	]
+}

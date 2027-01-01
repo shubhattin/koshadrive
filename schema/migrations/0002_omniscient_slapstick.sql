@@ -1,0 +1,1 @@
+ALTER TABLE "files" ADD COLUMN "debugInfo" jsonb DEFAULT '{}'::jsonb NOT NULL;

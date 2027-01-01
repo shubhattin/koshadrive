@@ -1,0 +1,77 @@
+[package]
+name = "koshadrive"
+version = "0.1.0"
+edition = "2024"
+description = "File drive with hybrid search and an AI assistant that answers from your documents, with citations."
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+axum = { version = "0.8" }
+clerk-rs = { version = "0.5", features = ["axum"] }
+dotenvy = "0.15"
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5" }
+# `ServeDir` for the static frontend (only wired in when built with SERVE_STATIC=true).
+tower-http = { version = "0.6", features = ["fs"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+nanoid = "0.4"
+sea-orm = { version = "2.0", default-features = false, features = [
+    "macros",
+    "runtime-tokio-rustls",
+    "sqlx-postgres",
+    "with-chrono",
+    "with-json",
+    "postgres-vector",
+] }
+pgvector = { version = "0.4", default-features = false, features = ["serde"] }
+aws-config = { version = "1", features = ["behavior-version-latest"] }
+aws-sdk-s3 = { version = "1" }
+utoipa = { version = "5", features = ["axum_extras", "macros"] }
+utoipa-axum = "0.2"
+vercel_runtime = { version = "2", features = ["axum"] }
+aisdk = { version = "0.5.2", features = ["openai", "axum"] }
+futures = "0.3"
+reqwest = { version = "0.12", features = ["json", "stream"] }
+schemars = "1"
+pdf-extract = "0.12.0"
+# Primary PDF text extractor (~3x faster than pdf-extract on large docs);
+# pdf-extract stays as the per-page / whole-document fallback.
+pdf_oxide = { version = "0.3.78", default-features = false, features = ["legacy-crypto"] }
+# Same lopdf as pdf-extract (no default features) — splits scanned pages for OCR.
+lopdf = { version = "0.42", default-features = false }
+base64 = "0.22"
+zip = "8.6.0"
+quick-xml = "0.42.0"
+chrono-tz = "0.10"
+
+[dev-dependencies]
+migration = { path = "migration" }
+colored = "3"
+serde_json = "1"
+tokio = { version = "1", features = ["test-util"] }
+
+[[bin]]
+name = "main"
+path = "src/main.rs"
+
+[[bin]]
+name = "vercel"
+path = "api/vercel.rs"
+
+[[bin]]
+name = "gen-openapi"
+path = "src/bin/gen_openapi.rs"
+
+# Light release profile: default (thin-local) LTO and parallel codegen keep
+# builds fast; strip shrinks the binary. `panic = "unwind"` (the default) is
+# required: extraction isolates per-page panics with `catch_unwind`.
+[profile.release]
+opt-level = 2
+strip = true
+
+[workspace]
+members = ["migration"]
+resolver = "3"

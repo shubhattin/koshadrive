@@ -1,0 +1,18 @@
+# Only what the Dockerfile COPYs matters; keep the context small and secret-free.
+.git
+**/node_modules
+target
+docs
+examples
+.vercel
+.agents
+.claude
+.vscode
+**/.env
+**/.env.*
+!.env.example
+frontend/build
+frontend/.svelte-kit
+frontend/.vercel
+frontend/src/lib/api/generated
+frontend/openapi/schema.json
