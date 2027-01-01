@@ -6,7 +6,7 @@
 //! `OCR_MODEL` → `gpt-6-luna`, `OCR_CONCURRENCY` → 12,
 //! `STT_MODEL` → `elevenlabs/scribe-v2`; `LIMIT_*` → see
 //! [`Limits`](crate::utils::limits::Limits)).
-//! Everything else (bucket, endpoint, credentials, Clerk secret, database URL)
+//! Everything else (bucket, endpoint, credentials, auth server, database URL)
 //! must be set — fail fast with a clear message instead of a half-working app.
 
 /// Canonical embedding model (OpenAI): `text-embedding-3-large`.
@@ -50,6 +50,9 @@ pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 50 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct EnvConfig {
+  /// Origin of the self-hosted Better Auth server (`PUBLIC_BETTER_AUTH_URL`),
+  /// without a trailing slash. The frontend reads the same variable.
+  pub better_auth_url: String,
   /// R2 bucket name (`S3_BUCKET`).
   pub s3_bucket: String,
   /// R2 S3 API endpoint (`S3_ENDPOINT_URL`, e.g. `https://<account>.r2.cloudflarestorage.com`).
@@ -144,6 +147,12 @@ fn optional_var(name: &str) -> Option<String> {
 
 impl EnvConfig {
   pub fn from_env() -> Result<Self, String> {
+    let better_auth_url = required_var("PUBLIC_BETTER_AUTH_URL")?
+      .trim_end_matches('/')
+      .to_string();
+    if !better_auth_url.starts_with("http://") && !better_auth_url.starts_with("https://") {
+      return Err("PUBLIC_BETTER_AUTH_URL must be set: expected an http(s) URL".to_string());
+    }
     let s3_bucket = required_var("S3_BUCKET")?;
     let s3_endpoint = required_var("S3_ENDPOINT_URL")?;
     if !s3_endpoint.starts_with("http://") && !s3_endpoint.starts_with("https://") {
@@ -185,6 +194,7 @@ impl EnvConfig {
     };
 
     Ok(Self {
+      better_auth_url,
       s3_bucket,
       s3_endpoint,
       aws_region,

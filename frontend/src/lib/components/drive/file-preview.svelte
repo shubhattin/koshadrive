@@ -7,6 +7,7 @@
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { downloadFile, saveFromUrl, fetchFileBytes } from '$lib/drive-api';
   import { queryClient } from '$lib/query-client';
+  import { session } from '$lib/session.svelte';
   import DownloadIcon from '@lucide/svelte/icons/download';
   import FileIcon from '@lucide/svelte/icons/file';
   import FileImageIcon from '@lucide/svelte/icons/file-image';
@@ -16,7 +17,6 @@
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import { createQuery } from '@tanstack/svelte-query';
   import type { Snippet } from 'svelte';
-  import { useClerkContext } from 'svelte-clerk/client';
   import { toast } from 'svelte-sonner';
 
   /**
@@ -51,15 +51,13 @@
   /** Re-land when the same (cached) file is opened at another hit. */
   const viewKey = $derived(`${file?.id}|${page}|${highlight}|${passage}`);
 
-  // Same SPA gate as the home page: never fetch bytes before Clerk resolves
-  // to a signed-in user (avoids a pointless 401 + error flash).
-  const clerkUser = $derived(useClerkContext().auth.userId);
-
+  // Same SPA gate as the home page: never fetch bytes before the session
+  // is known (avoids a pointless 401 + error flash).
   const bytesQuery = createQuery(
     () => ({
       queryKey: ['drive', 'bytes', file?.id],
       queryFn: () => fetchFileBytes(file!.id),
-      enabled: open && file !== null && clerkUser !== undefined && clerkUser !== null,
+      enabled: open && file !== null && !!session.user,
       staleTime: 20 * 60 * 1000,
       retry: 1,
     }),

@@ -2,7 +2,7 @@
 //! (drizzle).
 //!
 //! - `id`: nanoid text PK (app-generated, no DB default).
-//! - `userId`: Clerk `sub` — every query is owner-scoped.
+//! - `userId`: Better Auth user id — every query is owner-scoped.
 //! - `title`: auto-generated after the first exchange, editable via PATCH.
 //! - `messages`: JSONB transcript (`[{role, content, sources?, createdAt}]`).
 //!   The server appends the final assistant message after the stream

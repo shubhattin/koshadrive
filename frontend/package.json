@@ -28,6 +28,7 @@
     "@tanstack/svelte-query": "^6.1.48",
     "@tanstack/table-core": "^9.2.4",
     "ai": "^7.0.118",
+    "better-auth": "^1.7.30",
     "cn": "^0.2.6",
     "docx-preview": "^0.4.0",
     "dompurify": "^3.4.16",
@@ -38,7 +39,6 @@
     "runed": "^0.37.1",
     "shiki": "^4.0.2",
     "streamdown-svelte": "^3.0.6",
-    "svelte-clerk": "1.1.15",
     "svelte-toolbelt": "^0.10.5",
     "zod": "^4.6.5"
   },

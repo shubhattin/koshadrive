@@ -8,7 +8,6 @@ publish = false
 
 [dependencies]
 axum = { version = "0.8" }
-clerk-rs = { version = "0.5", features = ["axum"] }
 dotenvy = "0.15"
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5" }
@@ -34,6 +33,7 @@ utoipa-axum = "0.2"
 vercel_runtime = { version = "2", features = ["axum"] }
 aisdk = { version = "0.5.2", features = ["openai", "axum"] }
 futures = "0.3"
+sha2 = "0.10"
 reqwest = { version = "0.12", features = ["json", "stream"] }
 schemars = "1"
 pdf-extract = "0.12.0"

@@ -2,7 +2,7 @@
 
 use utoipa::Modify;
 use utoipa::OpenApi;
-use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 
 use crate::auth::ErrorBody;
 use crate::routes::chat::{
@@ -56,11 +56,11 @@ use crate::routes::usage::{UsageDto, UsageMeterDto};
     )),
     modifiers(&SecurityAddon),
     tags(
-        (name = "drive", description = "Folders and files (Clerk JWT required)"),
-        (name = "search", description = "Hybrid document search (Clerk JWT required)"),
-        (name = "chat", description = "AI chat sessions (Clerk JWT required)"),
-        (name = "voice", description = "Voice input transcription (Clerk JWT required)"),
-        (name = "usage", description = "Usage and limits (Clerk JWT required)")
+        (name = "drive", description = "Folders and files (session cookie required)"),
+        (name = "search", description = "Hybrid document search (session cookie required)"),
+        (name = "chat", description = "AI chat sessions (session cookie required)"),
+        (name = "voice", description = "Voice input transcription (session cookie required)"),
+        (name = "usage", description = "Usage and limits (session cookie required)")
     )
 )]
 pub struct ApiDoc;
@@ -71,8 +71,10 @@ impl Modify for SecurityAddon {
   fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
     if let Some(components) = openapi.components.as_mut() {
       components.add_security_scheme(
-        "bearer",
-        SecurityScheme::Http(Http::new(HttpAuthScheme::Bearer)),
+        "session",
+        SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new(
+          "better-auth.session_token",
+        ))),
       );
     }
   }

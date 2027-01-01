@@ -40,18 +40,16 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 COPY frontend ./frontend
 COPY --from=api /src/frontend/openapi/schema.json frontend/openapi/schema.json
 # Baked into the bundle at build time ($env/static/public) — public values, not secrets.
-ARG PUBLIC_CLERK_PUBLISHABLE_KEY
-ARG PUBLIC_CLERK_SIGN_UP_URL=""
+ARG PUBLIC_BETTER_AUTH_URL
 ENV SERVE_STATIC=true \
-    PUBLIC_CLERK_PUBLISHABLE_KEY=${PUBLIC_CLERK_PUBLISHABLE_KEY} \
-    PUBLIC_CLERK_SIGN_UP_URL=${PUBLIC_CLERK_SIGN_UP_URL}
-RUN test -n "$PUBLIC_CLERK_PUBLISHABLE_KEY" || { echo "missing --build-arg PUBLIC_CLERK_PUBLISHABLE_KEY" >&2; exit 1; }
+    PUBLIC_BETTER_AUTH_URL=${PUBLIC_BETTER_AUTH_URL}
+RUN test -n "$PUBLIC_BETTER_AUTH_URL" || { echo "missing --build-arg PUBLIC_BETTER_AUTH_URL" >&2; exit 1; }
 WORKDIR /src/frontend
 RUN bun run openapi-ts && bunx svelte-kit sync && bunx vite build
 
 # ---------- 3. Runtime ----------
 FROM alpine:${ALPINE_VERSION} AS runtime
-# ca-certificates: TLS to Postgres / R2 / OpenAI / Clerk.
+# ca-certificates: TLS to Postgres / R2 / OpenAI / the auth server.
 RUN apk add --no-cache ca-certificates \
  && adduser -D -H -u 10001 app
 WORKDIR /app

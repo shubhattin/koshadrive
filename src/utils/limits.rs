@@ -142,7 +142,7 @@ pub struct Limits {
   pub writes_per_minute: Limit,
   /// `GET` requests per user and minute.
   pub reads_per_minute: Limit,
-  /// Clerk user ids exempt from the per-user limits (not the global one).
+  /// Better Auth user ids exempt from the per-user limits (not the global one).
   pub unlimited_users: HashSet<String>,
 }
 

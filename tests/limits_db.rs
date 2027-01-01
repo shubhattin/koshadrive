@@ -16,7 +16,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use koshadrive::auth::{AuthUser, AuthUserInner};
+use koshadrive::auth::{AuthUser, Sessions};
 use koshadrive::entities::files;
 use koshadrive::routes::files::{
   PresignUploadBody, complete_upload, presign_upload, remove_abandoned_uploads,
@@ -62,6 +62,7 @@ async fn state_with(
     .await;
   let s3 = koshadrive::utils::s3::create_client(endpoint, "us-east-1", key, secret).await;
   let config = EnvConfig {
+    better_auth_url: auth_server().await,
     s3_bucket: "test".into(),
     s3_endpoint: endpoint.into(),
     aws_region: "auto".into(),
@@ -82,11 +83,26 @@ async fn state_with(
   let (file_events, _) = tokio::sync::broadcast::channel(8);
   Some(AppState {
     db,
-    clerk: clerk_rs::Clerk::from_secret_key("sk_test_x"),
+    sessions: Sessions::new(&config.better_auth_url).expect("sessions"),
     s3,
     config: Arc::new(config),
     file_events,
   })
+}
+
+/// A stand-in Better Auth server: the session token is the user id.
+async fn auth_server() -> String {
+  use axum::http::{HeaderMap, header::COOKIE};
+  let get_session = |headers: HeaderMap| async move {
+    let cookie = headers[COOKIE].to_str().unwrap_or_default();
+    let id = cookie.rsplit('=').next().unwrap_or_default();
+    Json(serde_json::json!({ "session": {}, "user": { "id": id } }))
+  };
+  let app = axum::Router::new().route("/api/auth/get-session", axum::routing::get(get_session));
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+  tokio::spawn(async move { axum::serve(listener, app).await });
+  url
 }
 
 fn new_user() -> String {
@@ -94,9 +110,7 @@ fn new_user() -> String {
 }
 
 fn auth(id: &str) -> AuthUser {
-  AuthUser(Arc::new(AuthUserInner {
-    user_id: id.to_string(),
-  }))
+  AuthUser::new(id)
 }
 
 async fn presign(state: &AppState, user: &str, size: i64) -> Response {
@@ -402,4 +416,52 @@ async fn files_over_the_page_limit_are_stored_but_not_indexed() {
   assert!(why.contains("needs 2 indexing pages"), "{why}");
   let used = usage::current(&state.db, &user).await.unwrap();
   assert_eq!(used.get("index_pages"), None);
+}
+
+/// The whole router: cookie → user → rate limit → handler.
+#[tokio::test(flavor = "multi_thread")]
+async fn requests_are_identified_then_rate_limited() {
+  use axum::body::Body;
+  use axum::http::{Request, header};
+  use tower::ServiceExt;
+  let limits = Limits {
+    writes_per_minute: Some(2),
+    ..Limits::default()
+  };
+  let Some(state) = state(limits).await else {
+    return;
+  };
+  let app = koshadrive::app::router(state.clone());
+  let call = |method: &str, uri: &str, user: Option<&str>| {
+    let mut req = Request::builder().method(method).uri(uri);
+    if let Some(user) = user {
+      req = req.header(header::COOKIE, format!("better-auth.session_token={user}"));
+    }
+    let req = req
+      .header(header::CONTENT_TYPE, "application/json")
+      .body(Body::from(r#"{"name":"Notes"}"#))
+      .unwrap();
+    app.clone().oneshot(req)
+  };
+  // Every kind of route, event streams included, needs a session.
+  for uri in [
+    "/api/files",
+    "/api/usage",
+    "/api/chats",
+    "/api/files/events",
+  ] {
+    let res = call("GET", uri, None).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{uri}");
+  }
+  let (user, other) = (new_user(), new_user());
+  for want in [201, 201, 429] {
+    let res = call("POST", "/api/folders", Some(&user)).await.unwrap();
+    assert_eq!(res.status().as_u16(), want);
+    assert_eq!(res.headers().contains_key(header::RETRY_AFTER), want == 429);
+  }
+  // Each user only sees their own folders.
+  let mine = json(call("GET", "/api/folders", Some(&user)).await.unwrap()).await;
+  assert_eq!(mine.as_array().unwrap().len(), 2);
+  let theirs = json(call("GET", "/api/folders", Some(&other)).await.unwrap()).await;
+  assert!(theirs.as_array().unwrap().is_empty());
 }

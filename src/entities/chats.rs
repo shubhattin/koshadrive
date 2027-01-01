@@ -16,7 +16,7 @@ pub struct Model {
   /// nanoid — set in app code via `crate::utils::id::new_id()` (no DB default).
   #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
   pub id: String,
-  /// External user id (Clerk `sub`).
+  /// Better Auth user id.
   #[sea_orm(column_name = "userId", column_type = "Text")]
   pub user_id: String,
   #[sea_orm(column_name = "title")]

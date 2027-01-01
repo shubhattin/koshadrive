@@ -12,7 +12,7 @@ use sea_orm::entity::prelude::*;
   model_attrs(derive(serde::Serialize, serde::Deserialize))
 )]
 pub struct Model {
-  /// External user id (Clerk `sub`), or `*` for the server-wide total.
+  /// Better Auth user id, or `*` for the server-wide total.
   #[sea_orm(
     primary_key,
     auto_increment = false,

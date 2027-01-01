@@ -17,10 +17,11 @@ scans included, and answers with a link to the passage it used.
 ## Run it
 
 You need Rust, [Bun](https://bun.sh), Postgres with `pgvector`, an S3-compatible bucket, a
-[Clerk](https://clerk.com) app, and an OpenAI key.
+[Better Auth](https://better-auth.com) server for sign-in, and an OpenAI key.
 
 ```bash
 cp .env.example .env.local     # fill it in
+cp frontend/.env.example frontend/.env.local
 bun install
 cargo run -p migration -- up   # create the tables
 bun run dev:api                # API; needs cargo-watch
@@ -29,6 +30,25 @@ bun run dev                    # web app, in a second terminal
 
 To run it for other people, see [Self-hosting](docs/self-hosting.md): it ships as one Docker
 container.
+
+## How it is built
+
+| Part | What we use |
+| --- | --- |
+| API | Rust, [axum](https://github.com/tokio-rs/axum), SeaORM |
+| Web app | SvelteKit (Svelte 5), Tailwind CSS, shadcn-svelte |
+| Sign-in | Our own self-hosted [Better Auth](https://better-auth.com) server |
+| Database and search | Postgres: full-text search and `pgvector` |
+| Files | S3-compatible storage, such as Cloudflare R2 |
+| AI | OpenAI for indexing, OCR, chat, web search and Python; OpenRouter for voice and related terms |
+
+**Sign-in is self-hosted.** Koshadrive relies on a Better Auth instance we run ourselves instead of a
+paid sign-in service. It is a separate server that our other apps share, so one account works
+everywhere. People sign in with Google or GitHub there, it sets a session cookie for the parent
+domain, and Koshadrive's API asks it who each cookie belongs to. Koshadrive itself stores no
+passwords and no user table, only the user id next to each file. To run your own copy, point
+`PUBLIC_BETTER_AUTH_URL` at any Better Auth server; see
+[what it needs](docs/self-hosting.md#sign-in).
 
 ## Docs
 

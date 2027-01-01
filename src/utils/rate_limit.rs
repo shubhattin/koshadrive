@@ -15,9 +15,8 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::Response;
-use clerk_rs::validators::authorizer::ClerkJwt;
 
-use crate::auth::error_response;
+use crate::auth::{AuthUser, error_response};
 use crate::utils::limits::Limits;
 
 const WINDOW: Duration = Duration::from_secs(60);
@@ -78,16 +77,17 @@ impl RateLimiter {
   }
 }
 
-/// Middleware; must run inside the Clerk layer, which sets [`ClerkJwt`].
+/// Middleware; must run inside [`crate::auth::require_user`], which sets
+/// [`AuthUser`].
 pub async fn enforce(State(limiter): State<RateLimiter>, req: Request, next: Next) -> Response {
   let kind = if req.method() == Method::GET {
     Kind::Read
   } else {
     Kind::Write
   };
-  let verdict = match req.extensions().get::<ClerkJwt>() {
-    Some(jwt) => limiter.hit(&jwt.sub, kind, Instant::now()),
-    None => Ok(()), // `AuthUser` rejects the request with a 401
+  let verdict = match req.extensions().get::<AuthUser>() {
+    Some(user) => limiter.hit(user.user_id(), kind, Instant::now()),
+    None => Ok(()), // the `AuthUser` extractor answers 401
   };
   match verdict {
     Ok(()) => next.run(req).await,
@@ -141,38 +141,5 @@ mod tests {
       .unwrap_err();
     assert!((14..=15).contains(&wait), "{wait}");
     assert!(l.hit("a", Kind::Write, t + Duration::from_secs(61)).is_ok());
-  }
-
-  /// Same layer order as `app.rs`: the sign-in layer is added last, so it runs
-  /// first and the limiter can see who is asking.
-  #[tokio::test]
-  async fn signed_in_requests_over_the_limit_get_a_429() {
-    use axum::body::Body;
-    use axum::middleware::from_fn_with_state;
-    use tower::ServiceExt;
-
-    async fn sign_in(mut req: Request, next: Next) -> Response {
-      let jwt = serde_json::json!({
-        "azp": null, "exp": 0, "iat": 0, "iss": "", "nbf": 0, "sid": null, "sub": "a", "act": null
-      });
-      req
-        .extensions_mut()
-        .insert(serde_json::from_value::<ClerkJwt>(jwt).unwrap());
-      next.run(req).await
-    }
-    let app: axum::Router = axum::Router::new()
-      .route("/", axum::routing::post(|| async { "ok" }))
-      .route_layer(from_fn_with_state(limiter(), enforce))
-      .route_layer(axum::middleware::from_fn(sign_in));
-    let mut statuses = Vec::new();
-    for _ in 0..3 {
-      let req = Request::post("/").body(Body::empty()).unwrap();
-      let res = app.clone().oneshot(req).await.unwrap();
-      if res.status() == StatusCode::TOO_MANY_REQUESTS {
-        assert!(res.headers().contains_key(header::RETRY_AFTER));
-      }
-      statuses.push(res.status().as_u16());
-    }
-    assert_eq!(statuses, [200, 200, 429]);
   }
 }

@@ -45,6 +45,7 @@
   import { openPreviewTab } from '$lib/preview-link';
   import { queryClient } from '$lib/query-client';
   import { DEFAULT_THRESHOLD } from '$lib/search-thresholds';
+  import { session } from '$lib/session.svelte';
   import { uploads, type UploadItem } from '$lib/uploads.svelte';
   import { cn } from '$lib/utils';
   import BotIcon from '@lucide/svelte/icons/bot';
@@ -54,7 +55,6 @@
   import SearchIcon from '@lucide/svelte/icons/search';
   import UploadIcon from '@lucide/svelte/icons/upload';
   import { createMutation, createQuery } from '@tanstack/svelte-query';
-  import { useClerkContext } from 'svelte-clerk/client';
   import { toast } from 'svelte-sonner';
 
   const PAGE_SIZE = 8;
@@ -62,9 +62,7 @@
   // Set via `vercel.json` (`VITE_VERCEL=true`) / Vite config on Vercel builds.
   const isVercel = import.meta.env.VITE_VERCEL === 'true';
 
-  const clerk = useClerkContext();
-  const userId = $derived(clerk.auth.userId);
-  const authReady = $derived(userId !== undefined && userId !== null);
+  const authReady = $derived(!!session.user);
 
   // Dialog state
   let uploadOpen = $state(false);

@@ -486,7 +486,7 @@ fn sanitize_name(raw: &str) -> String {
     path = "/api/files/presign",
     operation_id = "drive.presignFile",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     request_body = PresignUploadBody,
     responses(
         (status = 201, description = "Upload URL issued", body = PresignUploadResponse),
@@ -597,7 +597,7 @@ pub async fn presign_upload(
     path = "/api/files/{id}/complete",
     operation_id = "drive.completeFile",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "File id")),
     responses(
         (status = 200, description = "Upload confirmed, indexing queued", body = FileDto),
@@ -685,7 +685,7 @@ pub async fn complete_upload(
     path = "/api/files",
     operation_id = "drive.listFiles",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(ListFilesQuery),
     responses(
         (status = 200, description = "Files", body = Vec<FileDto>),
@@ -752,7 +752,7 @@ pub async fn list_files(
     path = "/api/files/status",
     operation_id = "drive.getFileStatuses",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(FileStatusQuery),
     responses(
         (status = 200, description = "Indexing statuses for matching owned files", body = Vec<FileStatusItem>),
@@ -797,7 +797,7 @@ pub async fn get_file_statuses(
     path = "/api/files/{id}",
     operation_id = "drive.getFile",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "File id")),
     responses(
         (status = 200, description = "File", body = FileDto),
@@ -818,7 +818,7 @@ pub async fn get_file(
 
 /// `GET /api/files/:id/bytes` — stream the original file bytes inline.
 ///
-/// Same-origin + Clerk-authenticated, so the in-app viewers (PDF, Word, text,
+/// Same-origin with the session cookie, so the in-app viewers (PDF, Word, text,
 /// images) can fetch bytes directly with no R2 CORS configuration. Downloads
 /// keep using presigned URLs (`download` endpoint).
 #[utoipa::path(
@@ -826,7 +826,7 @@ pub async fn get_file(
     path = "/api/files/{id}/bytes",
     operation_id = "drive.getFileBytes",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "File id")),
     responses(
         (status = 200, description = "Original file bytes"),
@@ -911,7 +911,7 @@ pub async fn get_file_bytes(
     path = "/api/files/{id}/download",
     operation_id = "drive.downloadFile",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "File id")),
     responses(
         (status = 200, description = "Download URL", body = DownloadResponse),
@@ -960,7 +960,7 @@ pub async fn download_file(
     path = "/api/files/{id}",
     operation_id = "drive.renameFile",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "File id")),
     request_body = RenameFileBody,
     responses(
@@ -1006,7 +1006,7 @@ pub async fn rename_file(
     path = "/api/files/{id}/move",
     operation_id = "drive.moveFile",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "File id")),
     request_body = MoveFileBody,
     responses(
@@ -1070,7 +1070,7 @@ pub async fn move_file(
     path = "/api/files/{id}/reindex",
     operation_id = "drive.reindexFile",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "File id")),
     responses(
         (status = 200, description = "Reindex queued; chunks and embeddings are rebuilt", body = FileDto),
@@ -1130,7 +1130,7 @@ pub async fn reindex_file(
     path = "/api/files/{id}",
     operation_id = "drive.deleteFile",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "File id")),
     responses(
         (status = 204, description = "File deleted"),
@@ -1170,7 +1170,7 @@ pub async fn delete_file(
     path = "/api/files/{id}/retry",
     operation_id = "drive.retryFile",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "File id")),
     responses(
         (status = 200, description = "Indexing re-queued", body = FileDto),

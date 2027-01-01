@@ -6,7 +6,6 @@
    * the live session streams a turn, then adopts the saved transcript (which
    * adds sources, tool timings, and the generated title) without remounting.
    */
-  import { getApiToken } from '$lib/api/auth-token.js';
   import { createChat, getChat, setChatScope, stopReply, type ChatScope } from '$lib/chat-api';
   import {
     readableError,
@@ -31,6 +30,7 @@
   import * as Popover from '$lib/components/ui/popover';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { queryClient } from '$lib/query-client';
+  import { session as signedIn } from '$lib/session.svelte';
   import { Chat } from '@ai-sdk/svelte';
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
   import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
@@ -40,7 +40,6 @@
   import SquarePenIcon from '@lucide/svelte/icons/square-pen';
   import { createQuery } from '@tanstack/svelte-query';
   import { untrack } from 'svelte';
-  import { useClerkContext } from 'svelte-clerk/client';
   import { toast } from 'svelte-sonner';
 
   let {
@@ -61,8 +60,7 @@
     onOpenFile: (ref: OpenFileRef) => void;
   } = $props();
 
-  const clerk = useClerkContext();
-  const authReady = $derived(clerk.auth.userId !== undefined && clerk.auth.userId !== null);
+  const authReady = $derived(!!signedIn.user);
 
   let activeChatId = $state<string | null>(null);
   let historyOpen = $state(false);
@@ -131,11 +129,6 @@
       });
     }
   }
-
-  // Keep the Clerk token provider warm for the streaming transport.
-  $effect(() => {
-    if (open) void getApiToken();
-  });
 
   // ------------------------------------------------------------ transcript
 

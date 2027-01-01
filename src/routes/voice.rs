@@ -51,7 +51,7 @@ pub fn openapi_router() -> OpenApiRouter<AppState> {
     path = "/api/voice/transcribe",
     operation_id = "voice.transcribe",
     tag = "voice",
-    security(("bearer" = [])),
+    security(("session" = [])),
     request_body = TranscribeBody,
     responses(
         (status = 200, description = "Transcript", body = TranscribeResponse),

@@ -20,7 +20,7 @@ see theirs under **Usage and limits** in the account menu (`GET /api/usage`).
 | Reads (`GET`) | 300 a minute | `LIMIT_READS_PER_MINUTE` |
 
 Each setting takes a whole number, `unlimited`, or `0` to switch the feature off. Days and months
-are UTC. `UNLIMITED_USER_IDS` lists Clerk user ids that skip the per-user limits.
+are UTC. `UNLIMITED_USER_IDS` lists Better Auth user ids that skip the per-user limits.
 
 The landing page shows these numbers from `frontend/src/lib/site.ts`. Change them there too.
 
@@ -58,5 +58,6 @@ Set a spending limit with your AI provider as well.
   limits are in Postgres and hold across processes.
 - On Vercel there is no hourly cleanup of unfinished uploads. They are removed when that user next
   uploads something.
-- Limits are per account, and signing up is free. Turn on bot protection in Clerk, and consider its
-  block on disposable email addresses.
+- Limits are per account, and signing up is free. Sign-in through Google and GitHub makes throwaway
+  accounts harder to get, not impossible. Ban abusers on the auth server; they lose access here within
+  30 seconds.

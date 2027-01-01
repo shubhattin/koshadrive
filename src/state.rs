@@ -1,16 +1,16 @@
 //! Shared application state (extractable via `State<AppState>`).
 //!
 //! - `db`: SeaORM Postgres pool.
-//! - `clerk`: Clerk client (builds the JWT `ClerkLayer`).
+//! - `sessions`: looks callers up on the Better Auth server ([`crate::auth`]).
 //! - `s3`: configured R2 (S3-compatible) client.
 //! - `config`: validated env config ([`crate::utils::config::EnvConfig`]).
 //! - `file_events`: in-process broadcast channel for live indexing & cross-device
 //!   SSE sync on single-instance hosts (VPS / Docker / local).
 
+use crate::auth::Sessions;
 use crate::utils::config::EnvConfig;
 use crate::utils::db::DbPool;
 use crate::utils::s3::S3Client;
-use clerk_rs::Clerk;
 use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -55,7 +55,7 @@ impl DriveEvent {
 #[derive(Clone)]
 pub struct AppState {
   pub db: DbPool,
-  pub clerk: Clerk,
+  pub sessions: Sessions,
   pub s3: S3Client,
   pub config: Arc<EnvConfig>,
   pub file_events: broadcast::Sender<DriveEvent>,

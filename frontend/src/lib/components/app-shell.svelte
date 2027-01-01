@@ -2,7 +2,7 @@
   import { dev } from '$app/environment';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { setTokenProvider } from '$lib/api/auth-token';
+  import { authClient } from '$lib/auth-client';
   import BrandMark from '$lib/components/brand-mark.svelte';
   import { Avatar, AvatarFallback, AvatarImage } from '$lib/components/ui/avatar';
   import { Button } from '$lib/components/ui/button';
@@ -16,18 +16,17 @@
   import { Skeleton } from '$lib/components/ui/skeleton';
   import UsageDialog from '$lib/components/usage-dialog.svelte';
   import { queryClient } from '$lib/query-client';
+  import { rememberSignedIn, session } from '$lib/session.svelte';
   import { Gauge, LogOut, Monitor, Moon, Sun } from '@lucide/svelte';
   import { QueryClientProvider } from '@tanstack/svelte-query';
   import { SvelteQueryDevtools } from '@tanstack/svelte-query-devtools';
   import { setMode, userPrefersMode } from 'mode-watcher';
-  import { onMount } from 'svelte';
-  import { useClerkContext } from 'svelte-clerk/client';
+  import { toast } from 'svelte-sonner';
 
   let { children } = $props();
 
-  const ctx = useClerkContext();
-  const userId = $derived(ctx.auth.userId);
-  const user = $derived(ctx.user);
+  const user = $derived(session.user);
+  const userId = $derived(user === undefined ? undefined : (user?.id ?? null));
   const loaded = $derived(userId !== undefined);
 
   // True while an explicit auth navigation (sign-out) is in flight.
@@ -36,18 +35,21 @@
   let accountOpen = $state(false);
   let usageOpen = $state(false);
 
-  const displayName = $derived(user?.fullName ?? user?.firstName ?? 'Account');
-  const email = $derived(user?.primaryEmailAddress?.emailAddress ?? '');
+  const displayName = $derived(user?.name || 'Account');
+  const email = $derived(user?.email ?? '');
   const initials = $derived(
-    (user?.firstName?.[0] ?? '') + (user?.lastName?.[0] ?? '') || displayName.slice(0, 2),
+    displayName
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((word) => word[0] ?? '')
+      .join('')
+      .toUpperCase(),
   );
 
-  onMount(() => {
-    setTokenProvider(() => ctx.session?.getToken() ?? Promise.resolve(null));
-  });
-
   $effect(() => {
-    if (authTransition || userId === undefined) return;
+    if (userId === undefined) return;
+    rememberSignedIn(userId !== null);
+    if (authTransition) return;
     if (userId === null && page.url.pathname !== '/login') goto('/login');
   });
 
@@ -55,10 +57,14 @@
     if (authTransition) return;
     authTransition = true;
     try {
-      await ctx.clerk?.signOut();
+      const { error } = await authClient.signOut();
+      if (error) throw new Error(error.message);
+      // The next person on this device must not see cached files.
+      queryClient.clear();
       await goto('/login');
     } catch {
-      // Sign-out failed: stay put, the session is still valid.
+      // Stay put: the session is still valid.
+      toast.error('Could not log out', { description: 'Check your connection and try again.' });
     } finally {
       authTransition = false;
     }
@@ -101,8 +107,12 @@
                 {#snippet child({ props })}
                   <button {...props} class="rounded-full" aria-label="Account">
                     <Avatar class="h-8 w-8">
-                      {#if user?.imageUrl}
-                        <AvatarImage src={user.imageUrl} alt={displayName} />
+                      {#if user?.image}
+                        <AvatarImage
+                          src={user.image}
+                          alt={displayName}
+                          referrerpolicy="no-referrer"
+                        />
                       {/if}
                       <AvatarFallback>{initials}</AvatarFallback>
                     </Avatar>
@@ -112,8 +122,12 @@
               <PopoverContent align="end" class="w-64">
                 <div class="flex items-center gap-3">
                   <Avatar class="h-10 w-10">
-                    {#if user?.imageUrl}
-                      <AvatarImage src={user.imageUrl} alt={displayName} />
+                    {#if user?.image}
+                      <AvatarImage
+                        src={user.image}
+                        alt={displayName}
+                        referrerpolicy="no-referrer"
+                      />
                     {/if}
                     <AvatarFallback>{initials}</AvatarFallback>
                   </Avatar>
@@ -158,7 +172,18 @@
         ? 'mx-auto w-full max-w-7xl flex-1 px-3 py-3 sm:px-4'
         : 'mx-auto w-full max-w-5xl flex-1 px-4 py-8'}
     >
-      {@render children()}
+      {#if session.unreachable}
+        <div class="flex flex-col items-center gap-3 py-20 text-center" role="alert">
+          <p class="font-semibold">The sign-in service is not reachable</p>
+          <p class="max-w-sm text-sm text-muted-foreground">
+            Your files are safe. Check your connection, or try again in a moment.
+          </p>
+          <Button size="sm" variant="outline" onclick={() => void session.retry()}>Try again</Button
+          >
+        </div>
+      {:else}
+        {@render children()}
+      {/if}
     </main>
   </div>
   {#if userId}

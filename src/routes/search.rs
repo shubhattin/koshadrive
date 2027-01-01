@@ -234,7 +234,7 @@ async fn parse_scope(
     path = "/api/search",
     operation_id = "search.query",
     tag = "search",
-    security(("bearer" = [])),
+    security(("session" = [])),
     request_body = SearchBody,
     responses(
         (status = 200, description = "Ranked chunk hits", body = SearchResponse),
@@ -527,7 +527,7 @@ OFFSET $6
     path = "/api/search/related",
     operation_id = "search.related",
     tag = "search",
-    security(("bearer" = [])),
+    security(("session" = [])),
     request_body = RelatedSearchBody,
     responses(
         (status = 200, description = "Related-term keyword hits", body = RelatedSearchResponse),

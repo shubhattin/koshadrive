@@ -9,12 +9,11 @@
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { getFile } from '$lib/drive-api';
   import { queryClient } from '$lib/query-client';
+  import { session } from '$lib/session.svelte';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import { createQuery } from '@tanstack/svelte-query';
-  import { useClerkContext } from 'svelte-clerk/client';
 
-  const clerk = useClerkContext();
-  const authReady = $derived(clerk.auth.userId !== undefined && clerk.auth.userId !== null);
+  const authReady = $derived(!!session.user);
 
   const fileId = $derived(page.url.searchParams.get('file') ?? '');
   const startPage = $derived(Math.max(1, Number(page.url.searchParams.get('page')) || 1));

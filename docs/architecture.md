@@ -6,6 +6,7 @@ on Vercel the two are deployed side by side.
 | Path | What |
 | --- | --- |
 | `src/routes/` | HTTP handlers: files, folders, search, chat, voice, usage |
+| `src/auth.rs` | Who is calling: session check against the Better Auth server |
 | `src/utils/ingest.rs` | Turns an upload into searchable chunks |
 | `src/utils/limits.rs`, `usage.rs`, `rate_limit.rs` | Limits, counters, per-minute limiter |
 | `src/entities/`, `migration/` | SeaORM entities and migrations |
@@ -35,5 +36,10 @@ server as they are written, so a reply survives a closed tab and another tab can
 
 ## Who can see what
 
-Clerk signs users in; every query is filtered by the user id in its token. Document text and scanned
+Sign-in is a separate, self-hosted Better Auth server. This app keeps no users, passwords or sessions.
+`require_user` in `src/auth.rs` forwards the session cookie to that server's `get-session`, caches a
+valid answer for 30 seconds, and refuses writes that come from another site. Every query is filtered
+by the user id it returns. See [Sign-in](self-hosting.md#sign-in).
+
+Document text and scanned
 page images go to OpenAI. Voice clips and short search terms go to OpenRouter.

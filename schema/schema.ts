@@ -42,7 +42,7 @@ export const folders = pgTable('folders', {
   name: varchar({ length: 255 }).notNull(),
   createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
-  /** External User ID */
+  /** Better Auth user id */
   userId: text(),
   /** nanoid of parent folder, if any */
   parentId: text().references((): any => folders.id, {
@@ -253,7 +253,7 @@ export const chats = pgTable(
   {
     /** nanoid — generated in application code */
     id: text().primaryKey(),
-    /** External User ID (Clerk sub) */
+    /** Better Auth user id */
     userId: text().notNull(),
     /** Auto-generated after the first exchange; editable via PATCH. */
     title: varchar({ length: 255 }).notNull().default('New chat'),
@@ -292,7 +292,7 @@ export const chats = pgTable(
 export const usageCounters = pgTable(
   'usage_counters',
   {
-    /** External User ID (Clerk sub). `*` holds the server-wide total. */
+    /** Better Auth user id. `*` holds the server-wide total. */
     userId: text().notNull(),
     /** e.g. `chat_messages`; see `Metric` in `src/utils/limits.rs`. */
     metric: text().notNull(),

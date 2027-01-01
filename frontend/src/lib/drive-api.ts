@@ -1,8 +1,7 @@
 /**
  * App-facing Koshadrive API: thin typed wrappers over the generated Hey API client.
- * All calls use the shared ky instance (Clerk JWT attached via hooks).
+ * All calls use the shared ky instance (the session cookie is sent along).
  */
-import { getApiToken } from '$lib/api/auth-token.js';
 import { client } from '$lib/api/index.js';
 import type {
   DownloadResponse,
@@ -312,7 +311,7 @@ export function getFileStatuses(ids: string[]): Promise<FileStatusItem[]> {
 /**
  * Subscribe to live file-indexing SSE updates (`GET /api/files/events`) on
  * single-instance hosts (VPS / Docker / local). Uses `fetch` rather than
- * `EventSource` so the Clerk Bearer token can be attached.
+ * `EventSource` to see the HTTP status and control reconnects.
  */
 export async function subscribeFileEvents(
   handlers: {
@@ -323,12 +322,10 @@ export async function subscribeFileEvents(
   },
   signal: AbortSignal,
 ): Promise<void> {
-  const token = await getApiToken();
-  if (signal.aborted) return;
-  const headers: Record<string, string> = { Accept: 'text/event-stream' };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const res = await fetch('/api/files/events', { headers, signal });
+  const res = await fetch('/api/files/events', {
+    headers: { Accept: 'text/event-stream' },
+    signal,
+  });
   if (!res.ok || !res.body) {
     throw new Error(`SSE unavailable (HTTP ${res.status})`);
   }
@@ -497,14 +494,11 @@ export function searchRelated(
 }
 
 /**
- * Original file bytes for the in-app viewers, fetched same-origin with the
- * Clerk token (no R2 CORS configuration needed).
+ * Original file bytes for the in-app viewers, fetched same-origin through
+ * the API (no R2 CORS configuration needed).
  */
 export async function fetchFileBytes(fileId: string): Promise<Blob> {
-  const token = await getApiToken();
-  const res = await fetch(`/api/files/${encodeURIComponent(fileId)}/bytes`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const res = await fetch(`/api/files/${encodeURIComponent(fileId)}/bytes`);
   if (!res.ok) {
     throw new Error(
       res.status === 404 ? 'File not found' : `Could not load preview (HTTP ${res.status})`,

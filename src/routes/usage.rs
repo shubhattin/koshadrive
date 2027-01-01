@@ -53,7 +53,7 @@ pub fn openapi_router() -> OpenApiRouter<AppState> {
     path = "/api/usage",
     operation_id = "usage.get",
     tag = "usage",
-    security(("bearer" = [])),
+    security(("session" = [])),
     responses(
         (status = 200, description = "Usage and limits", body = UsageDto),
         (status = 401, description = "Not authenticated", body = ErrorBody),

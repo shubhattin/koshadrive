@@ -68,7 +68,7 @@ echo "    vars: $(cut -d= -f1 "$tmp/prod.env" | tr '\n' ' ')"
 
 if [[ "$ENV_ONLY" -eq 0 ]]; then
   echo "==> Building $IMAGE"
-  PUBLIC_CLERK_PUBLISHABLE_KEY="$(grep -E '^PUBLIC_CLERK_PUBLISHABLE_KEY=' "$tmp/prod.env" | cut -d= -f2-)" \
+  PUBLIC_BETTER_AUTH_URL="$(grep -E '^PUBLIC_BETTER_AUTH_URL=' "$tmp/prod.env" | cut -d= -f2-)" \
     ./scripts/docker-build.sh -t "$IMAGE" --quiet >/dev/null
 
   echo "==> Shipping image to $HOST"

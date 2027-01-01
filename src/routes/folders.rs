@@ -1,6 +1,6 @@
 //! Folder navigation endpoints (full API; the v1 UI only shows root).
 //!
-//! All handlers are scoped by [`AuthUser`] (Clerk `sub` → `folders.userId`).
+//! All handlers are scoped by [`AuthUser`] (user id → `folders.userId`).
 //! - `GET /api/folders` with no `parent_id` lists **root** folders.
 //! - `PATCH` renames; `PATCH /move` re-parents. A folder can never be moved
 //!   into itself or one of its own descendants (checked by a recursive walk).
@@ -128,7 +128,7 @@ async fn owned_folder(
     path = "/api/folders",
     operation_id = "drive.createFolder",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     request_body = CreateFolderBody,
     responses(
         (status = 201, description = "Folder created", body = FolderDto),
@@ -173,7 +173,7 @@ pub async fn create_folder(
     path = "/api/folders",
     operation_id = "drive.listFolders",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(ListFoldersQuery),
     responses(
         (status = 200, description = "Folders", body = Vec<FolderDto>),
@@ -211,7 +211,7 @@ pub async fn list_folders(
     path = "/api/folders/{id}",
     operation_id = "drive.getFolder",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "Folder id")),
     responses(
         (status = 200, description = "Folder", body = FolderDto),
@@ -236,7 +236,7 @@ pub async fn get_folder(
     path = "/api/folders/{id}",
     operation_id = "drive.renameFolder",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "Folder id")),
     request_body = RenameFolderBody,
     responses(
@@ -314,7 +314,7 @@ async fn subtree_ids(
     path = "/api/folders/{id}/move",
     operation_id = "drive.moveFolder",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "Folder id")),
     request_body = MoveFolderBody,
     responses(
@@ -384,7 +384,7 @@ pub async fn move_folder(
     path = "/api/folders/{id}",
     operation_id = "drive.deleteFolder",
     tag = "drive",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "Folder id")),
     responses(
         (status = 204, description = "Folder deleted"),

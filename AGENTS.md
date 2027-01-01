@@ -8,7 +8,7 @@ secrets, personal hostnames or private details in the repo.
 
 - Always use Bun as the package manager, and `bunx` instead of `npx`.
 - Use shadcn components. Add missing ones with `bunx shadcn-svelte@latest add <component>`.
-- `/` is the public landing page. It is prerendered and must not load Clerk. Signed-in pages live in
+- `/` is the public landing page. It is prerendered and must not load the auth client. Signed-in pages live in
   `src/routes/(app)/`.
 - The landing page describes real behavior. When a feature, a limit default or where data is sent
   changes, update `src/routes/+page.svelte` and `src/lib/site.ts`.
@@ -23,6 +23,15 @@ secrets, personal hostnames or private details in the repo.
 - Change `schema/schema.ts` first and generate the SQL migration into `schema/migrations`.
 - Then write the matching SeaORM entity (`src/entities`) and migration (`migration/src`) from that
   SQL.
+
+## Sign-in
+
+- Users and sessions live on a separate, self-hosted Better Auth server (`PUBLIC_BETTER_AUTH_URL`).
+  There are no user or session tables here.
+- The API checks the session cookie with that server (`src/auth.rs`, `require_user`) and refuses
+  cross-site writes. Every new route goes behind it, and every query is scoped by `auth.user_id()`.
+- In the frontend, read who is signed in from `$lib/session.svelte`. API calls need no token.
+- Locally, open everything on `localhost`, never `127.0.0.1`, or the cookie is not shared.
 
 ## Limits
 

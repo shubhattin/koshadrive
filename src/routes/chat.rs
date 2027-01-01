@@ -1,6 +1,6 @@
 //! AI chat (RAG): persistent conversations + streaming agentic answers.
 //!
-//! - CRUD over `chats` (owner-scoped by Clerk `sub`).
+//! - CRUD over `chats` (owner-scoped by user id).
 //! - `POST /api/chats/:id/messages` streams SSE in Vercel AI SDK UI format
 //!   (`text-start` / `text-delta` / `reasoning-delta` / `text-end`) for the
 //!   Svelte `Chat` client. This route is intentionally **not** in OpenAPI
@@ -526,8 +526,6 @@ pub fn openapi_router() -> OpenApiRouter<AppState> {
 
 /// Streaming turn route (SSE, Vercel AI SDK UI protocol).
 pub fn stream_router(state: AppState) -> axum::Router {
-  use crate::auth::AuthUser as _AuthUser;
-  let _ = _AuthUser;
   axum::Router::new()
     .route(
       "/api/chats/{id}/messages",
@@ -542,7 +540,7 @@ pub fn stream_router(state: AppState) -> axum::Router {
     path = "/api/chats",
     operation_id = "chat.createChat",
     tag = "chat",
-    security(("bearer" = [])),
+    security(("session" = [])),
     request_body(content = CreateChatBody, description = "Optional document scope", content_type = "application/json"),
     responses(
         (status = 201, description = "Chat created", body = ChatDto),
@@ -581,7 +579,7 @@ pub async fn create_chat(
     path = "/api/chats",
     operation_id = "chat.listChats",
     tag = "chat",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(ListChatsQuery),
     responses(
         (status = 200, description = "Chats", body = ChatListPageDto),
@@ -674,7 +672,7 @@ LIMIT $4 OFFSET $5
     path = "/api/chats/{id}",
     operation_id = "chat.getChat",
     tag = "chat",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "Chat id")),
     responses(
         (status = 200, description = "Chat", body = ChatDto),
@@ -699,7 +697,7 @@ pub async fn get_chat(
     path = "/api/chats/{id}",
     operation_id = "chat.renameChat",
     tag = "chat",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "Chat id")),
     request_body = RenameChatBody,
     responses(
@@ -737,7 +735,7 @@ pub async fn rename_chat(
     path = "/api/chats/{id}/scope",
     operation_id = "chat.setChatScope",
     tag = "chat",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "Chat id")),
     request_body = SetChatScopeBody,
     responses(
@@ -775,7 +773,7 @@ pub async fn set_chat_scope(
     path = "/api/chats/{id}",
     operation_id = "chat.deleteChat",
     tag = "chat",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "Chat id")),
     responses(
         (status = 204, description = "Chat deleted"),
@@ -3883,7 +3881,7 @@ fn clean_title(raw: &str) -> Option<String> {
     path = "/api/chats/{id}/stop",
     operation_id = "chat.stopReply",
     tag = "chat",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "Chat id")),
     responses(
         (status = 204, description = "Stop requested (or no reply was running)"),
@@ -3911,7 +3909,7 @@ pub async fn stop_reply(
     path = "/api/chats/{id}/title",
     operation_id = "chat.regenerateTitle",
     tag = "chat",
-    security(("bearer" = [])),
+    security(("session" = [])),
     params(("id" = String, Path, description = "Chat id")),
     responses(
         (status = 200, description = "Chat with its new title", body = ChatDto),

@@ -1,7 +1,12 @@
 # Development
 
 You need Rust (the version in `rust-toolchain.toml`), [Bun](https://bun.sh), and Postgres with
-`pgvector`. Copy `.env.example` to `.env.local` and fill it in.
+`pgvector`. Copy `.env.example` to `.env.local` and `frontend/.env.example` to
+`frontend/.env.local`, and fill them in.
+
+Sign-in needs a [Better Auth](https://better-auth.com) server running at `PUBLIC_BETTER_AUTH_URL`
+(`http://localhost:5199` in the example files). Start it first, and open the app on
+`http://localhost:5173`, not `127.0.0.1`. See [Sign-in](self-hosting.md#sign-in) for how the two work together.
 
 ```bash
 bun install
@@ -35,7 +40,7 @@ run the upload tests too. Never point either at real data.
 | `PG_DATABASE_URL1` | **`db_*` examples** with **`--prod`** |
 | `DATABASE_SCHEMA` | Optional Postgres search path for **`cargo run -p migration`** (default `public`) |
 | `LISTEN_ADDR` / `PORT` | Local `main` server |
-| `CLERK_SECRET_KEY` | `main` / `vercel` (Clerk JWT layer) |
+| `PUBLIC_BETTER_AUTH_URL` | **Required.** Better Auth server: session checks in the API, sign-in in the frontend (build time) |
 | `S3_BUCKET` / `S3_ENDPOINT_URL` | **Required.** R2 bucket + S3 API endpoint |
 | `AWS_REGION` | R2 region (default `auto`) |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | **Required.** R2 credentials |

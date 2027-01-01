@@ -4,8 +4,7 @@
 #   ./scripts/docker-build.sh                 # tag koshadrive:latest
 #   ./scripts/docker-build.sh -t koshadrive:v1     # extra args go to `docker build`
 #
-# PUBLIC_CLERK_PUBLISHABLE_KEY (+ optional PUBLIC_CLERK_SIGN_UP_URL) is read
-# from the environment, else from .env.local / .env.
+# PUBLIC_BETTER_AUTH_URL (baked into the frontend) is read from the environment, else from .env.local / .env.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,16 +22,14 @@ read_env() {
   done
 }
 
-: "${PUBLIC_CLERK_PUBLISHABLE_KEY:=$(read_env PUBLIC_CLERK_PUBLISHABLE_KEY)}"
-: "${PUBLIC_CLERK_SIGN_UP_URL:=$(read_env PUBLIC_CLERK_SIGN_UP_URL)}"
-if [[ -z "$PUBLIC_CLERK_PUBLISHABLE_KEY" ]]; then
-  echo "PUBLIC_CLERK_PUBLISHABLE_KEY is not set (env, .env.local or .env)" >&2
+: "${PUBLIC_BETTER_AUTH_URL:=$(read_env PUBLIC_BETTER_AUTH_URL)}"
+if [[ -z "$PUBLIC_BETTER_AUTH_URL" ]]; then
+  echo "PUBLIC_BETTER_AUTH_URL is not set (env, .env.local or .env)" >&2
   exit 1
 fi
 
 DOCKER_BUILDKIT=1 docker build \
-  --build-arg PUBLIC_CLERK_PUBLISHABLE_KEY="$PUBLIC_CLERK_PUBLISHABLE_KEY" \
-  --build-arg PUBLIC_CLERK_SIGN_UP_URL="$PUBLIC_CLERK_SIGN_UP_URL" \
+  --build-arg PUBLIC_BETTER_AUTH_URL="$PUBLIC_BETTER_AUTH_URL" \
   -t koshadrive:latest \
   "$@" \
   .

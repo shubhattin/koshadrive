@@ -5,7 +5,6 @@
  * dialog refetches the transcript and adopts it (sources, tool timings, and
  * possibly a new title).
  */
-import { getApiToken } from '$lib/api/auth-token.js';
 import type { ChatDto, ChatMessageDto, ChatSourceDto, ChatToolCallDto } from '$lib/chat-api';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 
@@ -53,10 +52,6 @@ export function readableError(error: Error): string {
 export function chatTransport(chatId: () => string | null): DefaultChatTransport<DriveUIMessage> {
   return new DefaultChatTransport<DriveUIMessage>({
     api: '/api/chats/pending/messages',
-    headers: async (): Promise<Record<string, string>> => {
-      const token = await getApiToken();
-      return token ? { Authorization: `Bearer ${token}` } : {};
-    },
     prepareSendMessagesRequest: ({ messages, body }) => {
       const id = chatId();
       if (!id) throw new Error('Chat is not ready yet');

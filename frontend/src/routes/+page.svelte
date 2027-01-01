@@ -9,13 +9,14 @@
   import { toggleMode } from 'mode-watcher';
   import { onMount } from 'svelte';
 
-  /**
-   * Clerk isn't loaded here, to keep the page light. Its `__client_uat` cookie
-   * is non-zero while someone is signed in, which is enough to pick a label.
-   */
+  /** The auth client isn't loaded here, to keep the page light. The app leaves this hint. */
   let signedIn = $state(false);
   onMount(() => {
-    signedIn = document.cookie.split('; ').some((c) => /^__client_uat(_[^=]+)?=[1-9]/.test(c));
+    try {
+      signedIn = localStorage.getItem('koshadrive:signed-in') !== null;
+    } catch {
+      // Storage blocked: keep "Sign in".
+    }
   });
 
   const FEATURES = [
@@ -59,6 +60,10 @@
       a: 'Yes, to make them searchable. The text of your documents, and images of scanned pages, are sent to OpenAI for indexing and for answering your questions. Voice clips and short search terms go through OpenRouter. If a document must never leave your own machines, don’t upload it here.',
     },
     {
+      q: 'Who handles my sign-in?',
+      a: 'Our own sign-in server, which runs the open-source Better Auth. You sign in with Google or GitHub, and we receive your name, email address and profile photo. There is no password to lose.',
+    },
+    {
       q: 'What happens when I reach a limit?',
       a: 'That one feature waits until the limit resets: daily limits at midnight UTC, pages on the 1st of the month. Your files stay available, and keyword search keeps working.',
     },
@@ -68,7 +73,7 @@
     },
     {
       q: 'Can I run it myself?',
-      a: 'Yes. Koshadrive is open source under the AGPL. It ships as one container and needs Postgres, an S3-compatible bucket, and API keys for sign-in and AI.',
+      a: 'Yes. Koshadrive is open source under the AGPL. It ships as one container and needs Postgres, an S3-compatible bucket, a Better Auth server for sign-in, and an OpenAI key.',
     },
   ];
 </script>

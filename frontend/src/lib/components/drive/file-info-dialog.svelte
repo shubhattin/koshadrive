@@ -12,10 +12,10 @@
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { downloadFile, saveFromUrl, getFile, type FileDto } from '$lib/drive-api';
   import { queryClient } from '$lib/query-client';
+  import { session } from '$lib/session.svelte';
   import DownloadIcon from '@lucide/svelte/icons/download';
   import InfoIcon from '@lucide/svelte/icons/info';
   import { createQuery } from '@tanstack/svelte-query';
-  import { useClerkContext } from 'svelte-clerk/client';
   import { toast } from 'svelte-sonner';
 
   /** Loose mirror of the backend `debugInfo` JSON (see `schema/schema_zod.ts`). */
@@ -73,14 +73,12 @@
     open?: boolean;
   } = $props();
 
-  const clerkUser = $derived(useClerkContext().auth.userId);
-
   // Fresh detail on open (list rows can be stale mid-indexing).
   const detailQuery = createQuery(
     () => ({
       queryKey: ['drive', 'file', file?.id],
       queryFn: () => getFile(file!.id),
-      enabled: open && file !== null && clerkUser !== undefined && clerkUser !== null,
+      enabled: open && file !== null && !!session.user,
       staleTime: 0,
       retry: 1,
     }),
