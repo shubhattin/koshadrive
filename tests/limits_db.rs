@@ -254,10 +254,10 @@ async fn usage_endpoint_reports_what_was_used() {
   let dto: UsageDto = serde_json::from_value(json(res).await).unwrap();
   let meter = |key: &str| dto.meters.iter().find(|m| m.metric == key).unwrap();
   assert_eq!(dto.storage_used, 700);
-  assert_eq!(dto.storage_limit, Some(1 << 30));
+  assert_eq!(dto.storage_limit, Some(500 << 20));
   assert_eq!(
     (meter("searches").used, meter("searches").limit),
-    (3, Some(200))
+    (3, Some(50))
   );
   assert_eq!(
     (meter("chat_tokens").used, meter("chat_tokens").limit),

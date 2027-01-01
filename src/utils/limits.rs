@@ -143,12 +143,12 @@ pub struct Limits {
 impl Default for Limits {
   fn default() -> Self {
     Self {
-      storage_bytes: Some(1024 * 1024 * 1024),
+      storage_bytes: Some(500 * 1024 * 1024),
       chat_messages: Some(20),
       chat_tokens: Some(500_000),
       web_searches: Some(5),
       index_pages: Some(300),
-      searches: Some(200),
+      searches: Some(50),
       voice_clips: Some(20),
       global_ai_tokens: Some(20_000_000),
       writes_per_minute: Some(120),

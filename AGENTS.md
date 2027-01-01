@@ -10,8 +10,8 @@ secrets, personal hostnames or private details in the repo.
 - Use shadcn components. Add missing ones with `bunx shadcn-svelte@latest add <component>`.
 - `/` is the public landing page. It is prerendered and must not load the auth client. Signed-in pages live in
   `src/routes/(app)/`.
-- The landing page describes real behavior. When a feature, a limit default or where data is sent
-  changes, update `src/routes/+page.svelte` and `src/lib/site.ts`.
+- The landing page describes real behavior. When a feature or where data is sent changes, update
+  `src/routes/+page.svelte`. Limits are shown in the app only, not on the landing page.
 
 ## API sync between server and client
 
