@@ -1,35 +1,47 @@
-# <img src="frontend/src/lib/assets/favicon.svg" width="32" align="center" alt=""> Koshadrive
+<p align="center">
+  <img src="frontend/src/lib/assets/favicon.svg" width="64" height="64" alt="Koshadrive mark" />
+</p>
 
-A document drive you can ask questions. Koshadrive stores your files, makes every page searchable,
-scans included, and answers with a link to the passage it used.
+<h1 align="center">Koshadrive</h1>
+
+<p align="center">
+  <strong>A free, open-source document drive you can ask questions.</strong><br />
+  Store your files, search every page by meaning or exact words, and jump straight to the cited passage.
+</p>
+
+<p align="center">
+  <a href="https://drive.shubhattin.in"><strong>Try Koshadrive at drive.shubhattin.in</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="docs/self-hosting.md">Self-hosting</a>
+  &nbsp;&middot;&nbsp;
+  <a href="docs/architecture.md">Architecture</a>
+  &nbsp;&middot;&nbsp;
+  <a href="LICENSE">AGPL-3.0</a>
+</p>
+
+<p align="center">
+  <img
+    src="docs/images/demo.png"
+    alt="Koshadrive answering a question about a lease PDF with numbered citations and the matching clause highlighted on page 7"
+    width="860"
+  />
+</p>
 
 *Kosha* (कोश) is Sanskrit for a treasury.
 
-- **Search by meaning or by exact words**, in one box
-- **OCR** for scanned PDFs and photos
-- **Chat with sources:** each citation opens the document at that page, with the passage marked
-- **Python, charts and diagrams** in replies, and live web search with links
-- **Scoped chats** that only read one folder or a few files
-- **Voice input**
-- **Fair-use limits** per user and a daily AI budget for the whole server, so you can open it to
-  others
+## What it does
 
-## Run it
+- **Store and organize your files:** Upload PDF, Word (`.docx`), plain text, and images, organized in folders with rename, move, and preview. Any other file type can also be stored and downloaded, though it is not searched.
+- **OCR on upload:** Scanned PDFs, receipts, and photographed pages are read with OCR automatically so they search like any other document.
+- **Hybrid search:** Search by meaning and by exact words in one box. Short queries also pull in related terms, so searching `japan` finds a page that only says Tokyo.
+- **Cited answers you can check:** Chat answers from your files with numbered citations. Clicking a citation opens the document at that page with the passage highlighted.
+- **Python, charts, diagrams, and math:** For arithmetic and plots, Python runs privately in your own browser with Pyodide instead of guessing. Replies also render Mermaid diagrams and formatted math.
+- **Live web search:** Look up current facts with linked sources, kept separate from what came from your own documents.
+- **Folder-scoped chats:** Limit a conversation to one folder or chosen files so unrelated projects never mix.
+- **Voice input:** Record questions out loud in English, Hindi, or a mix of both.
+- **Google and GitHub sign-in:** Sign in through our own self-hosted Better Auth server, with no separate password to manage.
 
-You need Rust, [Bun](https://bun.sh), Postgres with `pgvector`, an S3-compatible bucket, a
-[Better Auth](https://better-auth.com) server for sign-in, and an OpenRouter key.
-
-```bash
-cp .env.example .env.local     # fill it in
-cp frontend/.env.example frontend/.env.local
-bun install
-cargo run -p migration -- up   # create the tables
-bun run dev:api                # API; needs cargo-watch
-bun run dev                    # web app, in a second terminal
-```
-
-To run it for other people, see [Self-hosting](docs/self-hosting.md): it ships as one Docker
-container.
+---
 
 ## How it is built
 
@@ -51,6 +63,23 @@ passwords and no user table, only the user id next to each file. To run your own
 `PUBLIC_BETTER_AUTH_URL` at any Better Auth server; see
 [what it needs](docs/self-hosting.md#sign-in).
 
+## Run it
+
+You need Rust, [Bun](https://bun.sh), Postgres with `pgvector`, an S3-compatible bucket, a
+[Better Auth](https://better-auth.com) server for sign-in, and an OpenRouter key.
+
+```bash
+cp .env.example .env.local     # fill it in
+cp frontend/.env.example frontend/.env.local
+bun install
+cargo run -p migration -- up   # create the tables
+bun run dev:api                # API; needs cargo-watch
+bun run dev                    # web app, in a second terminal
+```
+
+To run it for other people, see [Self-hosting](docs/self-hosting.md): it ships as one Docker
+container.
+
 ## Docs
 
 - [Self-hosting](docs/self-hosting.md)
@@ -60,5 +89,5 @@ passwords and no user table, only the user id next to each file. To run your own
 
 ## License
 
-[AGPL-3.0](LICENSE). You can use, change and host it. If you host a changed version for others, you
+[AGPL-3.0](LICENSE). You can use, change, and host it. If you host a changed version for others, you
 have to offer them your source.
