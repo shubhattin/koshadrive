@@ -91,3 +91,5 @@ container.
 
 [AGPL-3.0](LICENSE). You can use, change, and host it. If you host a changed version for others, you
 have to offer them your source.
+
+> Koshadrive started as a project built for internal use. Now it is out here for everyone.
