@@ -2,7 +2,7 @@
 //!
 //! - One-to-many chunks under `files` (cascade delete).
 //! - `fileId` is a **nanoid** text FK to `files.id`.
-//! - `embedding vector(1536)`; OpenAI `text-embedding-3-large` is requested at
+//! - `embedding vector(1536)`; `text-embedding-3-large` is requested at
 //!   1536 dims from its native 3072 (HNSW max dims = 2000).
 //! - Generated `tsv tsvector` from `content` (Postgres built-in FTS).
 //! - GIN on `tsv`, HNSW cosine on `embedding`.

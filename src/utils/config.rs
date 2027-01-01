@@ -9,7 +9,7 @@
 //! Everything else (bucket, endpoint, credentials, auth server, database URL)
 //! must be set — fail fast with a clear message instead of a half-working app.
 
-/// Canonical embedding model (OpenAI): `text-embedding-3-large`.
+/// Canonical embedding model: `text-embedding-3-large`.
 /// Native size is 3072; we request **1536** via the `dimensions`
 /// parameter (Matryoshka truncation) because pgvector HNSW indexes allow at
 /// most 2000 dimensions. Vectors written by an older model still need a
@@ -17,7 +17,7 @@
 pub const DEFAULT_EMBEDDING_MODEL: &str = "openai/text-embedding-3-large";
 
 /// Default chat model for the assistant. All model ids are OpenRouter ids
-/// (`provider/model`); a bare id is read as an OpenAI one (see [`model_id`]).
+/// (`provider/model`).
 pub const DEFAULT_CHAT_MODEL: &str = "openai/gpt-6-luna";
 
 /// Model used for the web-search grounding call inside the `web_search`
@@ -139,16 +139,6 @@ fn optional_var(name: &str) -> Option<String> {
     .filter(|v| !v.is_empty())
 }
 
-/// An OpenRouter model id from `var`, or `default`. A bare id (`gpt-6-luna`)
-/// gets the `openai/` prefix.
-fn model_id(var: &str, default: &str) -> String {
-  match optional_var(var) {
-    Some(id) if id.contains('/') => id,
-    Some(id) => format!("openai/{id}"),
-    None => default.to_string(),
-  }
-}
-
 impl EnvConfig {
   pub fn from_env() -> Result<Self, String> {
     let better_auth_url = required_var("PUBLIC_BETTER_AUTH_URL")?
@@ -176,15 +166,17 @@ impl EnvConfig {
         "MAX_UPLOAD_BYTES must be set: expected a positive integer byte count".to_string(),
       );
     }
-    let embedding_model = model_id("EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL);
-    let chat_model = model_id("CHAT_MODEL", DEFAULT_CHAT_MODEL);
-    let web_search_model = model_id("WEB_SEARCH_MODEL", DEFAULT_WEB_SEARCH_MODEL);
+    let embedding_model =
+      optional_var("EMBEDDING_MODEL").unwrap_or_else(|| DEFAULT_EMBEDDING_MODEL.to_string());
+    let chat_model = optional_var("CHAT_MODEL").unwrap_or_else(|| DEFAULT_CHAT_MODEL.to_string());
+    let web_search_model =
+      optional_var("WEB_SEARCH_MODEL").unwrap_or_else(|| DEFAULT_WEB_SEARCH_MODEL.to_string());
 
     let ocr_enabled = match optional_var("OCR_ENABLED") {
       Some(raw) => !matches!(raw.to_lowercase().as_str(), "false" | "0" | "off" | "no"),
       None => true,
     };
-    let ocr_model = model_id("OCR_MODEL", DEFAULT_OCR_MODEL);
+    let ocr_model = optional_var("OCR_MODEL").unwrap_or_else(|| DEFAULT_OCR_MODEL.to_string());
     let ocr_concurrency = match optional_var("OCR_CONCURRENCY") {
       Some(raw) => match raw.parse::<usize>() {
         Ok(n) if n > 0 => n,

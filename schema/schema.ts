@@ -24,8 +24,8 @@ const tsvector = customType<{ data: string }>({
 });
 
 /**
- * Canonical embedding model (OpenAI): `text-embedding-3-large`.
- * Native size is 3072; we request **1536** via OpenAI's `dimensions`
+ * Canonical embedding model: `text-embedding-3-large`.
+ * Native size is 3072; we request **1536** via the `dimensions`
  * parameter (Matryoshka truncation) because pgvector HNSW indexes allow at
  * most 2000 dimensions.
  */

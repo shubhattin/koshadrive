@@ -34,7 +34,7 @@ use crate::entities::file_chunks::EMBEDDING_DIMENSIONS;
 /// Max texts per embedding request (keeps payloads small + failures contained).
 pub const EMBED_BATCH_SIZE: usize = 32;
 
-/// Rough per-request token budget for a batch. OpenAI caps a request at
+/// Rough per-request token budget for a batch. The provider caps a request at
 /// 300k tokens; estimating `utf8 bytes / 2` per text over-counts English
 /// (~4 bytes/token) and stays safe for byte-heavy scripts, so a batch closes
 /// at whichever of [`EMBED_BATCH_SIZE`] or this budget is hit first.

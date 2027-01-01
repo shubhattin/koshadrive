@@ -4,7 +4,7 @@
 //! Column names keep the drizzle camelCase spelling (`fileId`, `chunkIndex`, …).
 //!
 //! - `fileId`: **nanoid** string referencing `files.id`.
-//! - `embedding`: `vector(1536)` for OpenAI `text-embedding-3-large`
+//! - `embedding`: `vector(1536)` for `text-embedding-3-large`
 //!   (3072 native, requested at 1536 dims; HNSW allows at most 2000).
 //! - `tsv`: generated `tsvector` — **not mapped**; Postgres fills it from
 //!   `content`. Query FTS with raw SQL on `tsv`.
@@ -14,10 +14,10 @@
 
 use sea_orm::entity::prelude::*;
 
-/// OpenAI / expected embedding model for `embedding`.
+/// Expected embedding model for `embedding`.
 pub const EMBEDDING_MODEL: &str = "text-embedding-3-large";
 /// Stored embedding size for [`EMBEDDING_MODEL`] (`vector(1536)`, requested
-/// from a 3072-dim model via OpenAI's `dimensions` parameter; pgvector HNSW
+/// from a 3072-dim model via the `dimensions` parameter; pgvector HNSW
 /// indexes allow at most 2000 dimensions).
 pub const EMBEDDING_DIMENSIONS: u32 = 1536;
 
